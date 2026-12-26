@@ -49,3 +49,20 @@ export async function deleteHandle(id: string) {
   });
   db.close();
 }
+
+export async function getHandleWithReadWritePermission(
+  id: string,
+): Promise<FileSystemDirectoryHandle | null> {
+  const handle = await getHandle(id);
+  if (!handle) return null;
+
+  const opts = { mode: "readwrite" as const };
+  if ((await handle.queryPermission(opts)) === "granted") {
+    return handle as FileSystemDirectoryHandle;
+  }
+  // requestPermission just success if called from user click.
+  if ((await handle.requestPermission(opts)) === "granted") {
+    return handle as FileSystemDirectoryHandle;
+  }
+  return null;
+}

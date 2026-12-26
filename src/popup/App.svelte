@@ -1,9 +1,16 @@
 <script lang="ts">
   import iconSearchPng from "../assets/icon-search.png";
-  import { deleteHandle, getHandle, saveHandle } from "../lib/handle_store";
+  import {
+    deleteHandle,
+    getHandle,
+    getHandleWithReadWritePermission,
+    saveHandle,
+  } from "../lib/handle_store";
+  import type ModuleBundle from "../lib/module_bundle";
   import type ModuleManifest from "../lib/module_manifest";
   import type ModuleMeta from "../lib/module_meta";
   import { onMount } from "svelte";
+  import { readText, toArray } from "../lib/module_utils";
 
   // Must match the row height class (h-8 = 32px)
   const ROW_HEIGHT = 32;
@@ -100,12 +107,45 @@
     await saveModules();
   }
 
-  // Toggle active state of a module
-  async function toggleActive(id: string) {
-    modules = modules.map((module) =>
-      module.id === id ? { ...module, active: !module.active } : module,
-    );
+  async function buildBundle(
+    dir: FileSystemDirectoryHandle,
+  ): Promise<ModuleBundle> {
+    const manifest = JSON.parse(
+      await readText(dir, "manifest.json"),
+    ) as ModuleManifest;
+    const readAll = (names: string | string[] | undefined) =>
+      Promise.all(toArray(names).map((name) => readText(dir, name)));
 
+    return {
+      url: toArray(manifest.url),
+      css: await readAll(manifest.css),
+      html: await readAll(manifest.html),
+      js: await readAll(manifest.js),
+    };
+  }
+
+  async function toggleActive(id: string) {
+    const current = modules.find((m) => m.id === id);
+    if (!current) return;
+
+    const willBeActive = !current.active;
+
+    if (willBeActive) {
+      const dir = await getHandleWithReadWritePermission(id);
+      if (!dir) {
+        addError = "Access permission to the module is denied.";
+        return;
+      }
+      const bundle = await buildBundle(dir);
+      await chrome.storage.local.set({ [`bundle_${id}`]: bundle });
+    } else {
+      // stopDevWatch(id);
+      await chrome.storage.local.remove(`bundle_${id}`);
+    }
+
+    modules = modules.map((m) =>
+      m.id === id ? { ...m, active: willBeActive } : m,
+    );
     await saveModules();
   }
 
@@ -206,23 +246,6 @@
     if (dragTargetIndex <= index && index < dragStartIndex) return ROW_HEIGHT;
 
     return 0;
-  }
-
-  async function getModuleHandle(
-    id: string,
-  ): Promise<FileSystemDirectoryHandle | null> {
-    const handle = await getHandle(id);
-    if (!handle) return null;
-
-    const opts = { mode: "readwrite" as const };
-    if ((await handle.queryPermission(opts)) === "granted") {
-      return handle as FileSystemDirectoryHandle;
-    }
-    // requestPermission just success if called from user click.
-    if ((await handle.requestPermission(opts)) === "granted") {
-      return handle as FileSystemDirectoryHandle;
-    }
-    return null;
   }
 
   onMount(async () => {
