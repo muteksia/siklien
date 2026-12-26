@@ -416,3 +416,28 @@
     </p>
   </footer>
 </main>
+
+<style>
+  ::-webkit-scrollbar {
+    width: 13px;
+    height: 13px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background-color: #4d4b56;
+    border: 4px solid transparent;
+    border-radius: 999px;
+    background-clip: padding-box;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: #5a5764;
+    border: 4px solid transparent;
+    border-radius: 999px;
+    background-clip: padding-box;
+  }
+</style>

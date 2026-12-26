@@ -1,0 +1,9 @@
+import { mount } from "svelte";
+import "../global.css";
+import Options from "./Options.svelte";
+
+const options = mount(Options, {
+  target: document.getElementById("options")!,
+});
+
+export default options;
