@@ -1,16 +1,22 @@
 import {
   clearAppliedTabState,
   getAppliedTabState,
-  removeAppliedModuleState,
-  setAppliedModuleState,
+  saveAppliedTabState,
   type AppliedModuleRecord,
+  type AppliedTabState,
 } from "./lib/applied_store";
 import type ModuleBundle from "./lib/module_bundle";
 import type ModuleMeta from "./lib/module_meta";
-import { areBundlesEqual, areStringArraysEqual } from "./lib/module_utils";
+import { areStringArraysEqual } from "./lib/module_utils";
 
 const LOG = "[Client Side Studio]";
 const tabQueues = new Map<number, Promise<void>>();
+
+interface DesiredModule {
+  id: string;
+  meta: ModuleMeta;
+  bundle: ModuleBundle;
+}
 
 function withTabLock(tabId: number, task: () => Promise<void>): Promise<void> {
   const prev = tabQueues.get(tabId) ?? Promise.resolve();
@@ -64,6 +70,10 @@ function compileRegexes(patterns: string[]): RegExp[] {
 function matchesUrl(url: string, patterns: string[]): boolean {
   if (!isInjectableUrl(url)) return false;
   return compileRegexes(patterns).some((re) => re.test(url));
+}
+
+function hasNonEmptyCss(cssList: string[]): boolean {
+  return cssList.some((c) => c.trim().length > 0);
 }
 
 async function insertCssList(tabId: number, cssList: string[]) {
@@ -223,139 +233,223 @@ async function executeJsList(tabId: number, moduleId: string, jsList: string[]) 
   }
 }
 
-async function applyModuleToTab(
-  tabId: number,
-  moduleId: string,
-  bundle: ModuleBundle,
-) {
-  await insertCssList(tabId, bundle.css);
-  await applyHtmlList(tabId, moduleId, bundle.html);
-
-  try {
-    await executeJsList(tabId, moduleId, bundle.js);
-    await setAppliedModuleState(tabId, moduleId, { bundle });
-  } catch (err) {
-    await setAppliedModuleState(tabId, moduleId, {
-      bundle: { ...bundle, js: [] },
-    });
-    throw err;
+function findDivergenceIndex(
+  prevIds: string[],
+  desired: DesiredModule[],
+  isSameContent: (prevBundle: ModuleBundle, nextBundle: ModuleBundle) => boolean,
+  prevModules: Record<string, AppliedModuleRecord>,
+): number {
+  let i = 0;
+  while (i < desired.length && i < prevIds.length) {
+    const target = desired[i];
+    if (prevIds[i] !== target.id) break;
+    const prevRecord = prevModules[target.id];
+    if (!prevRecord || !isSameContent(prevRecord.bundle, target.bundle)) break;
+    i++;
   }
+  return i;
 }
 
-async function unapplyModuleFromTab(
+async function reconcileTab(
   tabId: number,
-  moduleId: string,
-  fallbackCss: string[] = [],
+  tabUrl: string,
+  orderedBottomToTop: ModuleMeta[],
+  bundlesById: Map<string, ModuleBundle>,
 ) {
-  const state = await getAppliedTabState(tabId);
-  const record = state[moduleId];
-  const cssToRemove = record ? record.bundle.css : fallbackCss;
-
-  await removeCssList(tabId, cssToRemove);
-  if (!record || record.bundle.html.length > 0) {
-    await removeHtmlBlock(tabId, moduleId);
-  }
-  if (!record || record.bundle.js.length > 0) {
-    await teardownJsModule(tabId, moduleId);
-  }
-
-  await removeAppliedModuleState(tabId, moduleId);
-}
-
-async function updateModuleOnTab(
-  tabId: number,
-  moduleId: string,
-  newBundle: ModuleBundle,
-  record: AppliedModuleRecord,
-) {
-  const prev = record.bundle;
-
-  if (!areStringArraysEqual(prev.css, newBundle.css)) {
-    await removeCssList(tabId, prev.css);
-    await insertCssList(tabId, newBundle.css);
-  }
-
-  if (!areStringArraysEqual(prev.html, newBundle.html)) {
-    await applyHtmlList(tabId, moduleId, newBundle.html);
-  }
-
-  if (!areStringArraysEqual(prev.js, newBundle.js)) {
-    if (newBundle.js.length === 0) {
-      await teardownJsModule(tabId, moduleId);
-      await setAppliedModuleState(tabId, moduleId, { bundle: newBundle });
-    } else {
-      try {
-        await executeJsList(tabId, moduleId, newBundle.js);
-        await setAppliedModuleState(tabId, moduleId, { bundle: newBundle });
-      } catch (err) {
-        await setAppliedModuleState(tabId, moduleId, {
-          bundle: { ...newBundle, js: [] },
-        });
-        throw err;
-      }
+  const desiredList: DesiredModule[] = [];
+  for (const meta of orderedBottomToTop) {
+    const bundle = bundlesById.get(meta.id);
+    if (!bundle) continue;
+    if (matchesUrl(tabUrl, bundle.url)) {
+      desiredList.push({ id: meta.id, meta, bundle });
     }
-    return;
   }
 
-  await setAppliedModuleState(tabId, moduleId, { bundle: newBundle });
+  const desiredIdSet = new Set(desiredList.map((d) => d.id));
+  const prevState = await getAppliedTabState(tabId);
+
+  for (const oldId of prevState.order) {
+    if (desiredIdSet.has(oldId)) continue;
+    const oldRecord = prevState.modules[oldId];
+    if (!oldRecord) continue;
+
+    await removeCssList(tabId, oldRecord.bundle.css);
+    if (oldRecord.bundle.html.length > 0) {
+      await removeHtmlBlock(tabId, oldId);
+    }
+    if (oldRecord.bundle.js.length > 0) {
+      await teardownJsModule(tabId, oldId);
+    }
+  }
+
+  const remainingOrder = prevState.order.filter((id) => desiredIdSet.has(id));
+
+  // Reconcile CSS layer (bottom-to-top)
+  const prevCssIds = remainingOrder.filter((id) =>
+    hasNonEmptyCss(prevState.modules[id]?.bundle.css ?? []),
+  );
+  const desiredCss = desiredList.filter((d) => hasNonEmptyCss(d.bundle.css));
+  const desiredCssIdSet = new Set(desiredCss.map((d) => d.id));
+
+  for (const id of prevCssIds) {
+    if (!desiredCssIdSet.has(id)) {
+      await removeCssList(tabId, prevState.modules[id].bundle.css);
+    }
+  }
+  const activePrevCssIds = prevCssIds.filter((id) => desiredCssIdSet.has(id));
+  const cssDivIdx = findDivergenceIndex(
+    activePrevCssIds,
+    desiredCss,
+    (a, b) => areStringArraysEqual(a.css, b.css),
+    prevState.modules,
+  );
+
+  for (const item of desiredCss.slice(cssDivIdx)) {
+    const prevCss = prevState.modules[item.id]?.bundle.css;
+    if (prevCss && prevCss.length > 0) {
+      await removeCssList(tabId, prevCss);
+    }
+  }
+  for (const item of desiredCss.slice(cssDivIdx)) {
+    await insertCssList(tabId, item.bundle.css);
+  }
+
+  // Reconcile HTML layer (bottom-to-top)
+  const prevHtmlIds = remainingOrder.filter(
+    (id) => (prevState.modules[id]?.bundle.html.length ?? 0) > 0,
+  );
+  const desiredHtml = desiredList.filter((d) => d.bundle.html.length > 0);
+  const desiredHtmlIdSet = new Set(desiredHtml.map((d) => d.id));
+
+  for (const id of prevHtmlIds) {
+    if (!desiredHtmlIdSet.has(id)) {
+      await removeHtmlBlock(tabId, id);
+    }
+  }
+  const activePrevHtmlIds = prevHtmlIds.filter((id) =>
+    desiredHtmlIdSet.has(id),
+  );
+  const htmlDivIdx = findDivergenceIndex(
+    activePrevHtmlIds,
+    desiredHtml,
+    (a, b) => areStringArraysEqual(a.html, b.html),
+    prevState.modules,
+  );
+
+  for (const item of desiredHtml.slice(htmlDivIdx)) {
+    if ((prevState.modules[item.id]?.bundle.html.length ?? 0) > 0) {
+      await removeHtmlBlock(tabId, item.id);
+    }
+  }
+  for (const item of desiredHtml.slice(htmlDivIdx)) {
+    await applyHtmlList(tabId, item.id, item.bundle.html);
+  }
+
+  // Reconcile JS layer (bottom-to-top)
+  const prevJsIds = remainingOrder.filter(
+    (id) => (prevState.modules[id]?.bundle.js.length ?? 0) > 0,
+  );
+  const desiredJs = desiredList.filter((d) => d.bundle.js.length > 0);
+  const desiredJsIdSet = new Set(desiredJs.map((d) => d.id));
+
+  for (const id of prevJsIds) {
+    if (!desiredJsIdSet.has(id)) {
+      await teardownJsModule(tabId, id);
+    }
+  }
+  const activePrevJsIds = prevJsIds.filter((id) => desiredJsIdSet.has(id));
+  const jsDivIdx = findDivergenceIndex(
+    activePrevJsIds,
+    desiredJs,
+    (a, b) => areStringArraysEqual(a.js, b.js),
+    prevState.modules,
+  );
+
+  const appliedJsById = new Map<string, string[]>();
+  for (const item of desiredJs.slice(0, jsDivIdx)) {
+    appliedJsById.set(item.id, item.bundle.js);
+  }
+  for (const item of desiredJs.slice(jsDivIdx)) {
+    try {
+      await executeJsList(tabId, item.id, item.bundle.js);
+      appliedJsById.set(item.id, item.bundle.js);
+    } catch (err) {
+      console.error(LOG, `${item.meta.name} failed:`, err);
+      appliedJsById.set(item.id, []);
+    }
+  }
+
+  const nextState: AppliedTabState = {
+    order: desiredList.map((d) => d.id),
+    modules: Object.fromEntries(
+      desiredList.map((d) => [
+        d.id,
+        {
+          bundle: {
+            ...d.bundle,
+            js: appliedJsById.get(d.id) ?? [],
+          },
+        },
+      ]),
+    ),
+  };
+  await saveAppliedTabState(tabId, nextState);
+}
+
+async function loadOrderedActiveBundles(): Promise<{
+  orderedBottomToTop: ModuleMeta[];
+  bundlesById: Map<string, ModuleBundle>;
+}> {
+  const { saved_modules } = (await chrome.storage.local.get(
+    "saved_modules",
+  )) as { saved_modules?: ModuleMeta[] };
+
+  const activeTopToBottom = (saved_modules ?? []).filter((m) => m.active);
+  const orderedBottomToTop = [...activeTopToBottom].reverse();
+
+  const keys = orderedBottomToTop.map((m) => `bundle_${m.id}`);
+  const stored = keys.length > 0 ? await chrome.storage.local.get(keys) : {};
+
+  const bundlesById = new Map<string, ModuleBundle>();
+  for (const meta of orderedBottomToTop) {
+    const bundle = stored[`bundle_${meta.id}`] as ModuleBundle | undefined;
+    if (!bundle) {
+      console.warn(
+        LOG,
+        meta.name,
+        "bundle not found, please reactivate the module.",
+      );
+      continue;
+    }
+    bundlesById.set(meta.id, bundle);
+  }
+
+  return { orderedBottomToTop, bundlesById };
 }
 
 chrome.storage.onChanged.addListener(async (changes, area) => {
   if (area !== "local") return;
 
-  const bundleChanges: Array<
-    [string, ModuleBundle | undefined, ModuleBundle | undefined]
-  > = [];
+  const hasRelevantChange = Object.keys(changes).some(
+    (key) => key === "saved_modules" || key.startsWith("bundle_"),
+  );
+  if (!hasRelevantChange) return;
 
-  for (const [key, change] of Object.entries(changes)) {
-    if (!key.startsWith("bundle_")) continue;
-    const moduleId = key.slice("bundle_".length);
-    bundleChanges.push([
-      moduleId,
-      change.oldValue as ModuleBundle | undefined,
-      change.newValue as ModuleBundle | undefined,
-    ]);
-  }
-
-  if (bundleChanges.length === 0) return;
-
+  const { orderedBottomToTop, bundlesById } = await loadOrderedActiveBundles();
   const tabs = await chrome.tabs.query({});
+
   for (const tab of tabs) {
     if (tab.id === undefined || !tab.url || !isInjectableUrl(tab.url)) continue;
     const tabId = tab.id;
     const tabUrl = tab.url;
 
-    await withTabLock(tabId, async () => {
-      const appliedMap = await getAppliedTabState(tabId);
-
-      for (const [moduleId, oldBundle, newBundle] of bundleChanges) {
-        const record = appliedMap[moduleId];
-        try {
-          if (!newBundle) {
-            if (record || (oldBundle && matchesUrl(tabUrl, oldBundle.url))) {
-              await unapplyModuleFromTab(
-                tabId,
-                moduleId,
-                oldBundle?.css ?? [],
-              );
-            }
-          } else if (matchesUrl(tabUrl, newBundle.url)) {
-            if (record) {
-              await updateModuleOnTab(tabId, moduleId, newBundle, record);
-            } else {
-              await applyModuleToTab(tabId, moduleId, newBundle);
-            }
-          } else if (
-            record ||
-            (oldBundle && matchesUrl(tabUrl, oldBundle.url))
-          ) {
-            await unapplyModuleFromTab(tabId, moduleId, oldBundle?.css ?? []);
-          }
-        } catch (err) {
-          console.error(LOG, `Failed to sync module ${moduleId} on tab ${tabId}:`, err);
-        }
-      }
-    });
+    try {
+      await withTabLock(tabId, () =>
+        reconcileTab(tabId, tabUrl, orderedBottomToTop, bundlesById),
+      );
+    } catch (err) {
+      console.error(LOG, `Failed to reconcile tab ${tabId}:`, err);
+    }
   }
 });
 
@@ -371,56 +465,15 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
   if (!tab.url || !isInjectableUrl(tab.url)) return;
 
   const tabUrl = tab.url;
+  const { orderedBottomToTop, bundlesById } = await loadOrderedActiveBundles();
 
-  await withTabLock(tabId, async () => {
-    const { saved_modules } = (await chrome.storage.local.get(
-      "saved_modules",
-    )) as { saved_modules?: ModuleMeta[] };
-
-    const activeModules = (saved_modules ?? []).filter((m) => m.active);
-    const activeIds = new Set(activeModules.map((m) => m.id));
-    const appliedMap = await getAppliedTabState(tabId);
-
-    for (const appliedId of Object.keys(appliedMap)) {
-      if (!activeIds.has(appliedId)) {
-        try {
-          await unapplyModuleFromTab(tabId, appliedId);
-        } catch (err) {
-          console.error(LOG, `Failed to unapply ${appliedId}:`, err);
-        }
-      }
-    }
-
-    for (const meta of activeModules) {
-      const key = `bundle_${meta.id}`;
-      const stored = (await chrome.storage.local.get(key))[key] as
-        | ModuleBundle
-        | undefined;
-      if (!stored) {
-        console.warn(
-          LOG,
-          meta.name,
-          "bundle not found, please reactivate the module.",
-        );
-        continue;
-      }
-
-      const record = appliedMap[meta.id];
-      try {
-        if (matchesUrl(tabUrl, stored.url)) {
-          if (!record) {
-            await applyModuleToTab(tabId, meta.id, stored);
-          } else if (!areBundlesEqual(record.bundle, stored)) {
-            await updateModuleOnTab(tabId, meta.id, stored, record);
-          }
-        } else if (record) {
-          await unapplyModuleFromTab(tabId, meta.id);
-        }
-      } catch (err) {
-        console.error(LOG, `${meta.name} failed:`, err);
-      }
-    }
-  });
+  try {
+    await withTabLock(tabId, () =>
+      reconcileTab(tabId, tabUrl, orderedBottomToTop, bundlesById),
+    );
+  } catch (err) {
+    console.error(LOG, `Failed to reconcile tab ${tabId}:`, err);
+  }
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
