@@ -1,11 +1,13 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import type ModuleMeta from "../lib/module_meta";
   import {
     getHandle,
+    getHandles,
     queryReadPermission,
     requestReadPermission,
   } from "../lib/handle_store";
+  import type ModuleMeta from "../lib/module_meta";
+  import { getSavedModules, STORAGE_KEYS } from "../lib/storage";
   import {
     isWatching,
     startWatch,
@@ -38,7 +40,10 @@
       onStatus: (status, message) => {
         updateModuleState(id, {
           status,
-          error: status === "error" || status === "needs-permission" ? message : undefined,
+          error:
+            status === "error" || status === "needs-permission"
+              ? message
+              : undefined,
         });
       },
       onApplied: (timestamp) => {
@@ -48,11 +53,8 @@
   }
 
   async function syncModulesFromStorage(requestPermissions: boolean) {
-    const { saved_modules } = (await chrome.storage.local.get(
-      "saved_modules",
-    )) as { saved_modules?: ModuleMeta[] };
-
-    const activeModules = (saved_modules ?? []).filter((m) => m.active);
+    const saved = await getSavedModules();
+    const activeModules = saved.filter((m) => m.active);
     const activeIds = new Set(activeModules.map((m) => m.id));
 
     for (const prev of moduleStates) {
@@ -61,14 +63,24 @@
       }
     }
 
+    const handles = await getHandles(activeModules.map((m) => m.id));
+    const permissions = new Map<string, PermissionState>();
+
+    if (!requestPermissions) {
+      await Promise.all(
+        activeModules.map(async (m) => {
+          const dir = handles.get(m.id);
+          if (dir) permissions.set(m.id, await queryReadPermission(dir));
+        }),
+      );
+    }
+
     const prevMap = new Map(moduleStates.map((s) => [s.meta.id, s]));
     const nextStates: WatchedModuleState[] = [];
 
     for (const module of activeModules) {
       const prev = prevMap.get(module.id);
-      const dir = (await getHandle(module.id)) as
-        | FileSystemDirectoryHandle
-        | undefined;
+      const dir = handles.get(module.id);
 
       if (!dir) {
         if (isWatching(module.id)) stopWatch(module.id);
@@ -81,10 +93,9 @@
         continue;
       }
 
-      let perm = await queryReadPermission(dir);
+      let perm = permissions.get(module.id) ?? (await queryReadPermission(dir));
       if (perm !== "granted" && requestPermissions) {
-        const granted = await requestReadPermission(dir);
-        if (granted) perm = "granted";
+        if (await requestReadPermission(dir)) perm = "granted";
       }
 
       if (perm !== "granted") {
@@ -182,7 +193,7 @@
       changes: Record<string, chrome.storage.StorageChange>,
       area: string,
     ) => {
-      if (area !== "local" || !changes.saved_modules) return;
+      if (area !== "local" || !changes[STORAGE_KEYS.SAVED_MODULES]) return;
       void syncModulesFromStorage(false);
     };
 

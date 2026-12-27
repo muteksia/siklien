@@ -1,12 +1,12 @@
-import type ModuleBundle from "./module_bundle";
-import type ModuleMeta from "./module_meta";
+import type ModuleManifest from "./module_manifest";
 import {
   areBundlesEqual,
-  buildBundle,
+  buildBundleFromManifest,
+  getAssetPaths,
   readManifest,
   resolveFileHandle,
-  toArray,
 } from "./module_utils";
+import { getBundle, getSavedModules, setBundle } from "./storage";
 
 export type WatchStatus =
   | "watching"
@@ -30,16 +30,9 @@ const watchers = new Map<string, WatcherEntry>();
 
 async function computeSignature(
   dir: FileSystemDirectoryHandle,
-): Promise<string> {
+): Promise<{ signature: string; manifest: ModuleManifest }> {
   const manifest = await readManifest(dir);
-  const names = Array.from(
-    new Set([
-      "manifest.json",
-      ...toArray(manifest.html),
-      ...toArray(manifest.css),
-      ...toArray(manifest.js),
-    ]),
-  ).sort();
+  const names = getAssetPaths(manifest);
 
   const entries = await Promise.all(
     names.map(async (name) => {
@@ -48,16 +41,12 @@ async function computeSignature(
     }),
   );
 
-  return entries.join("|");
+  return { signature: entries.join("|"), manifest };
 }
 
-async function isStillActive(id: string): Promise<boolean> {
-  const { saved_modules } = (await chrome.storage.local.get(
-    "saved_modules",
-  )) as { saved_modules?: ModuleMeta[] };
-  return (saved_modules ?? []).some(
-    (module: ModuleMeta) => module.id === id && module.active,
-  );
+async function isModuleActive(id: string): Promise<boolean> {
+  const saved = await getSavedModules();
+  return saved.some((module) => module.id === id && module.active);
 }
 
 function isPermissionError(err: unknown): boolean {
@@ -68,35 +57,10 @@ function getErrorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-async function applyIfDifferentFromStored(
-  id: string,
-  dir: FileSystemDirectoryHandle,
-  entry: WatcherEntry,
-  callbacks?: WatchCallbacks,
-): Promise<boolean> {
-  const bundle = await buildBundle(dir);
-  if (entry.stopped || watchers.get(id) !== entry) return false;
-
-  if (!(await isStillActive(id))) {
-    stopWatch(id);
-    callbacks?.onStatus?.("stopped");
-    return false;
-  }
-
-  const key = `bundle_${id}`;
-  const stored = (await chrome.storage.local.get(key))[key] as
-    | ModuleBundle
-    | undefined;
-  if (entry.stopped || watchers.get(id) !== entry) return false;
-
-  if (!areBundlesEqual(stored, bundle)) {
-    await chrome.storage.local.set({ [key]: bundle });
-    callbacks?.onApplied?.(Date.now());
-  }
-
-  return true;
-}
-
+/**
+ * Watches an active module directory for file changes using recursive `setTimeout`
+ * so slow disk reads never overlap and `stopWatch` prevents post-stop writes.
+ */
 export function startWatch(
   id: string,
   dir: FileSystemDirectoryHandle,
@@ -107,66 +71,46 @@ export function startWatch(
   const entry: WatcherEntry = { stopped: false };
   watchers.set(id, entry);
 
-  let last: string | null = null;
+  let lastSignature: string | null = null;
 
   const scheduleNext = () => {
     if (entry.stopped || watchers.get(id) !== entry) return;
-    entry.timerId = window.setTimeout(tick, POLL_INTERVAL_MS);
+    entry.timerId = window.setTimeout(pollOnce, POLL_INTERVAL_MS);
   };
 
-  async function initialize() {
-    try {
-      if (entry.stopped || watchers.get(id) !== entry) return;
+  async function pollOnce() {
+    if (entry.stopped || watchers.get(id) !== entry) return;
 
-      if (!(await isStillActive(id))) {
+    try {
+      if (!(await isModuleActive(id))) {
         stopWatch(id);
         callbacks?.onStatus?.("stopped");
         return;
       }
 
-      const sig = await computeSignature(dir);
-      const ok = await applyIfDifferentFromStored(id, dir, entry, callbacks);
-      if (!ok || entry.stopped || watchers.get(id) !== entry) return;
-
-      last = sig;
-      callbacks?.onStatus?.("watching");
-    } catch (err) {
-      if (isPermissionError(err)) {
-        stopWatch(id);
-        callbacks?.onStatus?.("needs-permission", "Read permission revoked.");
-        return;
-      }
-      console.error("[watch]", id, err);
-      callbacks?.onStatus?.("error", getErrorMessage(err));
-    }
-
-    scheduleNext();
-  }
-
-  async function tick() {
-    if (entry.stopped || watchers.get(id) !== entry) return;
-
-    try {
-      const sig = await computeSignature(dir);
+      const { signature, manifest } = await computeSignature(dir);
       if (entry.stopped || watchers.get(id) !== entry) return;
 
-      if (last === null) {
-        const ok = await applyIfDifferentFromStored(id, dir, entry, callbacks);
-        if (!ok || entry.stopped || watchers.get(id) !== entry) return;
-        last = sig;
-        callbacks?.onStatus?.("watching");
-      } else if (sig !== last) {
-        const bundle = await buildBundle(dir);
+      if (lastSignature === null) {
+        const bundle = await buildBundleFromManifest(dir, manifest);
         if (entry.stopped || watchers.get(id) !== entry) return;
 
-        if (!(await isStillActive(id))) {
-          stopWatch(id);
-          callbacks?.onStatus?.("stopped");
-          return;
+        const stored = await getBundle(id);
+        if (entry.stopped || watchers.get(id) !== entry) return;
+
+        if (!areBundlesEqual(stored, bundle)) {
+          await setBundle(id, bundle);
+          callbacks?.onApplied?.(Date.now());
         }
 
-        await chrome.storage.local.set({ [`bundle_${id}`]: bundle });
-        last = sig;
+        lastSignature = signature;
+        callbacks?.onStatus?.("watching");
+      } else if (signature !== lastSignature) {
+        const bundle = await buildBundleFromManifest(dir, manifest);
+        if (entry.stopped || watchers.get(id) !== entry) return;
+
+        await setBundle(id, bundle);
+        lastSignature = signature;
         callbacks?.onStatus?.("watching");
         callbacks?.onApplied?.(Date.now());
       }
@@ -186,7 +130,7 @@ export function startWatch(
     }
   }
 
-  void initialize();
+  void pollOnce();
 }
 
 export function stopWatch(id: string) {

@@ -1,4 +1,5 @@
 import type ModuleBundle from "./module_bundle";
+import { STORAGE_KEYS } from "./storage";
 
 export interface AppliedModuleRecord {
   bundle: ModuleBundle;
@@ -10,8 +11,6 @@ export interface AppliedTabState {
   modules: Record<string, AppliedModuleRecord>;
 }
 
-const key = (tabId: number) => `applied_tab_${tabId}`;
-
 export function emptyAppliedTabState(): AppliedTabState {
   return { order: [], modules: {} };
 }
@@ -19,8 +18,10 @@ export function emptyAppliedTabState(): AppliedTabState {
 export async function getAppliedTabState(
   tabId: number,
 ): Promise<AppliedTabState> {
-  const result = await chrome.storage.session.get(key(tabId));
-  const raw = result[key(tabId)] as Partial<AppliedTabState> | undefined;
+  const key = STORAGE_KEYS.appliedTab(tabId);
+  const result = await chrome.storage.session.get(key);
+  const raw = result[key] as Partial<AppliedTabState> | undefined;
+
   if (
     !raw ||
     !Array.isArray(raw.order) ||
@@ -29,6 +30,7 @@ export async function getAppliedTabState(
   ) {
     return emptyAppliedTabState();
   }
+
   return {
     order: raw.order,
     modules: raw.modules,
@@ -39,13 +41,14 @@ export async function saveAppliedTabState(
   tabId: number,
   state: AppliedTabState,
 ): Promise<void> {
+  const key = STORAGE_KEYS.appliedTab(tabId);
   if (state.order.length === 0) {
-    await chrome.storage.session.remove(key(tabId));
+    await chrome.storage.session.remove(key);
     return;
   }
-  await chrome.storage.session.set({ [key(tabId)]: state });
+  await chrome.storage.session.set({ [key]: state });
 }
 
 export async function clearAppliedTabState(tabId: number): Promise<void> {
-  await chrome.storage.session.remove(key(tabId));
+  await chrome.storage.session.remove(STORAGE_KEYS.appliedTab(tabId));
 }
