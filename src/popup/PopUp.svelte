@@ -15,6 +15,7 @@
     removeBundle,
     setSavedModules,
   } from "../lib/storage";
+  import { initializeTheme } from "../lib/theme";
   import ModuleRow from "./ModuleRow.svelte";
 
   // Must match the row height class in ModuleRow.svelte (h-8 = 32px).
@@ -164,6 +165,18 @@
     dragOffset = 0;
   }
 
+  async function reorderModule(id: string, direction: -1 | 1) {
+    const currentIndex = modules.findIndex((module) => module.id === id);
+    const nextIndex = currentIndex + direction;
+    if (currentIndex < 0 || nextIndex < 0 || nextIndex >= modules.length) return;
+
+    const next = [...modules];
+    const [moved] = next.splice(currentIndex, 1);
+    next.splice(nextIndex, 0, moved);
+    modules = next;
+    await setSavedModules($state.snapshot(modules));
+  }
+
   function rowOffset(index: number): number {
     if (!dragId) return 0;
     if (index === dragStartIndex) return dragOffset;
@@ -173,17 +186,25 @@
   }
 
   onMount(async () => {
+    void initializeTheme();
     modules = await getSavedModules();
   });
 </script>
 
 <main
-  class="flex h-100 w-100 flex-col overflow-hidden border border-[#4d4b56] bg-[#26262b] text-white"
+  class="flex h-100 w-100 flex-col overflow-hidden border border-line bg-canvas text-ink"
 >
   <header class="flex items-center justify-between px-4 py-3">
-    <h1 class="text-sm font-medium leading-none">SiKlien</h1>
+    <div class="flex items-center gap-2.5">
+      <span class="flex h-7 w-7 items-center justify-center rounded-md bg-accent-soft text-accent" aria-hidden="true">
+        <svg class="h-4 w-4 fill-none stroke-current stroke-2" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 7h16M4 12h10M4 17h7" />
+        </svg>
+      </span>
+      <h1 class="text-sm font-semibold leading-none">SiKlien</h1>
+    </div>
     <button
-      class="flex h-6.5 w-6.5 shrink-0 items-center justify-center rounded border border-[#4d4b56] text-white hover:cursor-pointer hover:bg-[#33333a]"
+      class="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-line bg-surface text-muted transition-colors hover:bg-surface-raised hover:text-ink"
       aria-label="Add module"
       onclick={addModuleFromFolder}
     >
@@ -199,26 +220,27 @@
   </header>
 
   <section
-    class="flex min-h-0 flex-1 flex-col gap-3 border-y border-[#4d4b56] px-4 py-3"
+    class="flex min-h-0 flex-1 flex-col gap-3 border-y border-line px-4 py-3"
   >
     {#if addError}
-      <p class="text-[11px] text-[#dd7c7c]">{addError}</p>
+      <p class="rounded-md bg-danger-soft px-2.5 py-2 text-xs text-danger" role="alert">{addError}</p>
     {/if}
 
     <label
-      class="flex h-8 cursor-text items-center gap-2 rounded-md border border-[#4d4b56] px-2"
+      class="flex h-9 cursor-text items-center gap-2 rounded-md border border-line bg-surface px-2.5 transition-colors focus-within:border-accent"
     >
       <img src={iconSearchPng} alt="" class="h-3.5 w-3.5 shrink-0" />
       <input
         type="text"
         placeholder="Search modules..."
+        aria-label="Search modules"
         bind:value={query}
-        class="min-w-0 flex-1 bg-transparent text-xs text-white placeholder:text-[#9a999e] focus:outline-none"
+        class="min-w-0 flex-1 bg-transparent text-xs text-ink placeholder:text-muted focus:outline-none"
       />
     </label>
 
     <ul
-      class="min-h-0 flex-1 overflow-y-auto rounded-md border border-[#4d4b56] p-1"
+      class="min-h-0 flex-1 overflow-y-auto rounded-md border border-line bg-surface p-1"
     >
       {#each visibleModules as module, index (module.id)}
         <ModuleRow
@@ -229,26 +251,27 @@
           {onDragStart}
           {onDragMove}
           {onDragEnd}
+          {reorderModule}
           onToggle={toggleActive}
           onRemove={removeModule}
         />
       {:else}
-        <li class="flex h-8 items-center justify-center text-xs text-[#9a999e]">
+        <li class="flex h-10 items-center justify-center text-xs text-muted">
           {modules.length === 0 ? "No modules yet" : "No modules found"}
         </li>
       {/each}
     </ul>
   </section>
 
-  <footer class="flex items-center justify-between px-4 py-3">
-    <p class="text-[11px] text-[#9a999e]">
-      Total modules: {modules.length} ({activeCount} active)
+  <footer class="flex items-center justify-between gap-2 px-4 py-3">
+    <p class="min-w-0 truncate text-[11px] text-muted">
+      {modules.length} modules · <span class="text-good">{activeCount} active</span>
     </p>
     <button
-      class="cursor-pointer rounded border border-[#4d4b56] px-2 py-0.5 text-[11px] text-[#c0c0c5] hover:bg-[#33333a]"
+      class="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 text-xs font-medium text-ink transition-colors hover:bg-surface-raised"
       onclick={() => chrome.runtime.openOptionsPage()}
     >
-      Hot Swap
+      Options
     </button>
   </footer>
 </main>
@@ -264,14 +287,14 @@
   }
 
   ::-webkit-scrollbar-thumb {
-    background-color: #4d4b56;
+    background-color: var(--ui-line);
     border: 4px solid transparent;
     border-radius: 999px;
     background-clip: padding-box;
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    background-color: #5a5764;
+    background-color: var(--ui-muted);
     border: 4px solid transparent;
     border-radius: 999px;
     background-clip: padding-box;

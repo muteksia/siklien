@@ -15,6 +15,11 @@
     stopHotSwap,
     type HotSwapStatus,
   } from "../lib/hot_swap";
+  import {
+    initializeTheme,
+    saveThemePreference,
+    type ThemePreference,
+  } from "../lib/theme";
 
   interface HotSwapModuleState {
     meta: ModuleMeta;
@@ -25,6 +30,26 @@
 
   let isHotSwap = $state(false);
   let moduleStates = $state<HotSwapModuleState[]>([]);
+  let activeTab = $state<"general" | "developer">("general");
+  let themePreference = $state<ThemePreference>("system");
+
+  function selectTab(tab: "general" | "developer") {
+    activeTab = tab;
+    document.getElementById(`tab-${tab}`)?.focus();
+  }
+
+  function onTabKeydown(event: KeyboardEvent) {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    selectTab(activeTab === "general" ? "developer" : "general");
+  }
+
+  async function updateThemePreference(event: Event) {
+    const preference = (event.currentTarget as HTMLSelectElement)
+      .value as ThemePreference;
+    themePreference = preference;
+    await saveThemePreference(preference);
+  }
 
   function updateModuleState(
     id: string,
@@ -187,6 +212,9 @@
   }
 
   onMount(() => {
+    void initializeTheme().then((preference) => {
+      themePreference = preference;
+    });
     void syncModulesFromStorage(false);
 
     const onStorageChanged = (
@@ -208,92 +236,182 @@
   });
 </script>
 
-<main
-  class="min-h-screen bg-neutral-100 p-8 text-neutral-900 dark:bg-neutral-900 dark:text-neutral-100"
->
-  <div class="mx-auto max-w-xl space-y-6">
-    <h1 class="text-2xl font-semibold">SiKlien Options</h1>
+<main class="min-h-screen bg-canvas text-ink">
+  <div class="mx-auto max-w-3xl px-5 py-8 sm:px-8 sm:py-10">
+    <header class="mb-7">
+      <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-accent">
+        SiKlien
+      </p>
+      <h1 class="text-2xl font-semibold">Options</h1>
+    </header>
 
-    <section
-      class="space-y-4 rounded-xl border border-neutral-200 bg-white p-5 shadow-sm dark:border-neutral-700 dark:bg-neutral-800"
+    <div
+      class="flex gap-6 border-b border-line"
+      role="tablist"
+      aria-label="Options sections"
+      tabindex="-1"
+      onkeydown={onTabKeydown}
     >
-      <div class="space-y-1">
-        <h2 class="text-lg font-medium">Hot Swap</h2>
-        <p class="text-sm text-neutral-600 dark:text-neutral-400">
-          Keep this options page open to hot-swap active client-side modules when local files change.
-        </p>
-      </div>
-
-      <div
-        class="rounded-lg border-l-4 border-amber-400 bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
-      >
-        <strong>Note:</strong> Keep this tab open. Closing it stops Hot Swap.
-      </div>
-
       <button
-        class="cursor-pointer rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-700 active:scale-95"
-        onclick={isHotSwap ? stop : start}
+        id="tab-general"
+        type="button"
+        role="tab"
+        aria-selected={activeTab === "general"}
+        aria-controls="panel-general"
+        tabindex={activeTab === "general" ? 0 : -1}
+        class="border-b-2 px-1 pb-3 text-sm font-medium transition-colors {activeTab ===
+        'general'
+          ? 'border-accent text-ink'
+          : 'border-transparent text-muted hover:text-ink'}"
+        onclick={() => (activeTab = "general")}
       >
-        {isHotSwap ? "Stop Hot Swap" : "Start Hot Swap"}
+        General
       </button>
+      <button
+        id="tab-developer"
+        type="button"
+        role="tab"
+        aria-selected={activeTab === "developer"}
+        aria-controls="panel-developer"
+        tabindex={activeTab === "developer" ? 0 : -1}
+        class="border-b-2 px-1 pb-3 text-sm font-medium transition-colors {activeTab ===
+        'developer'
+          ? 'border-accent text-ink'
+          : 'border-transparent text-muted hover:text-ink'}"
+        onclick={() => (activeTab = "developer")}
+      >
+        Developer
+      </button>
+    </div>
 
-      <div class="space-y-2 border-t border-neutral-200 pt-4 dark:border-neutral-700">
-        <h3 class="text-sm font-medium text-neutral-700 dark:text-neutral-300">
-          Active Modules ({moduleStates.length})
-        </h3>
+    <div
+      id="panel-general"
+      role="tabpanel"
+      aria-labelledby="tab-general"
+      tabindex="0"
+      hidden={activeTab !== "general"}
+      class="divide-y divide-line"
+    >
+        <div class="flex flex-col gap-4 py-6 sm:flex-row sm:items-center sm:justify-between">
+          <div class="space-y-1">
+            <h2 class="text-base font-semibold">Appearance</h2>
+            <p class="text-sm text-muted">
+              Choose a theme or follow your operating system.
+            </p>
+          </div>
+          <label class="flex shrink-0 items-center gap-3 text-sm">
+            <span class="text-muted">Theme</span>
+            <select
+              class="h-9 min-w-32 rounded-md border border-line bg-surface px-3 text-ink"
+              value={themePreference}
+              onchange={updateThemePreference}
+            >
+              <option value="system">System</option>
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </select>
+          </label>
+        </div>
 
-        {#if moduleStates.length === 0}
-          <p class="text-sm text-neutral-500 dark:text-neutral-400">
-            No active modules. Activate a client-side module from the SiKlien popup.
+        <div class="space-y-1 py-6">
+          <h2 class="text-base font-semibold">About</h2>
+          <p class="text-sm text-muted">
+            Manage local client-side modules from the SiKlien popup.
           </p>
-        {:else}
-          <ul class="space-y-2">
-            {#each moduleStates as item (item.meta.id)}
-              <li
-                class="flex items-start justify-between gap-3 rounded-lg border border-neutral-200 p-3 text-sm dark:border-neutral-700"
-              >
-                <div class="min-w-0 space-y-1">
-                  <div class="flex items-center gap-2">
-                    <span class="truncate font-medium">{item.meta.name}</span>
-                    <span
-                      class="rounded px-2 py-0.5 text-xs font-medium {item.status === 'active'
-                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
-                        : item.status === 'needs-permission'
-                          ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
-                          : item.status === 'error' || item.status === 'missing-handle'
-                            ? 'bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-300'
-                            : 'bg-neutral-100 text-neutral-700 dark:bg-neutral-700 dark:text-neutral-300'}"
-                    >
-                      {formatStatusLabel(item.status)}
-                    </span>
-                  </div>
+        </div>
+    </div>
+    <div
+      id="panel-developer"
+      role="tabpanel"
+      aria-labelledby="tab-developer"
+      tabindex="0"
+      hidden={activeTab !== "developer"}
+      class="space-y-6 pt-6"
+    >
+        <header class="space-y-1">
+          <h2 class="text-lg font-semibold">Developer tools</h2>
+          <p class="text-sm text-muted">
+            Tools for developing local client-side modules.
+          </p>
+        </header>
 
-                  {#if item.error}
-                    <p class="text-xs text-red-600 dark:text-red-400">
-                      {item.error}
-                    </p>
-                  {/if}
+        <section class="space-y-5" aria-labelledby="hot-swap-heading">
+          <div class="space-y-1">
+            <h3 id="hot-swap-heading" class="text-base font-semibold">Hot Swap</h3>
+            <p class="text-sm text-muted">
+              Apply local module file changes without reloading the page.
+            </p>
+          </div>
 
-                  {#if item.lastAppliedAt}
-                    <p class="text-xs text-neutral-500 dark:text-neutral-400">
-                      Last applied: {formatTime(item.lastAppliedAt)}
-                    </p>
-                  {/if}
-                </div>
+          <p class="border-l-2 border-warn bg-warn-soft px-3 py-2.5 text-sm text-ink">
+            Keep this Options tab open while Hot Swap is running. Closing it stops the watcher.
+          </p>
 
-                {#if item.status === "needs-permission"}
-                  <button
-                    class="shrink-0 cursor-pointer rounded bg-amber-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-amber-700"
-                    onclick={() => grantPermission(item.meta.id)}
+          <button
+            type="button"
+            class="h-10 cursor-pointer rounded-md bg-accent px-4 text-sm font-semibold text-canvas transition-opacity hover:opacity-90"
+            onclick={isHotSwap ? stop : start}
+          >
+            {isHotSwap ? "Stop Hot Swap" : "Start Hot Swap"}
+          </button>
+
+          <div class="space-y-3 border-t border-line pt-5">
+            <h4 class="text-sm font-semibold">
+              Active modules <span class="font-normal text-muted">({moduleStates.length})</span>
+            </h4>
+
+            {#if moduleStates.length === 0}
+              <p class="py-2 text-sm text-muted">
+                No active modules. Activate a module from the SiKlien popup.
+              </p>
+            {:else}
+              <ul>
+                {#each moduleStates as item (item.meta.id)}
+                  <li
+                    class="flex flex-col gap-3 border-b border-line py-4 text-sm sm:flex-row sm:items-start sm:justify-between"
                   >
-                    Grant Permission
-                  </button>
-                {/if}
-              </li>
-            {/each}
-          </ul>
-        {/if}
-      </div>
-    </section>
+                    <div class="min-w-0 space-y-1.5">
+                      <div class="flex flex-wrap items-center gap-2">
+                        <span class="max-w-full wrap-break-word font-medium">{item.meta.name}</span>
+                        <span
+                          class="inline-flex rounded px-2 py-0.5 text-xs font-medium {item.status === 'active'
+                            ? 'bg-good-soft text-good'
+                            : item.status === 'needs-permission'
+                              ? 'bg-warn-soft text-warn'
+                              : item.status === 'error' || item.status === 'missing-handle'
+                                ? 'bg-danger-soft text-danger'
+                                : 'bg-surface-raised text-muted'}"
+                        >
+                          {formatStatusLabel(item.status)}
+                        </span>
+                      </div>
+
+                      {#if item.error}
+                        <p class="text-xs text-danger" role="alert">{item.error}</p>
+                      {/if}
+
+                      {#if item.lastAppliedAt}
+                        <p class="text-xs text-muted">
+                          Last applied: {formatTime(item.lastAppliedAt)}
+                        </p>
+                      {/if}
+                    </div>
+
+                    {#if item.status === "needs-permission"}
+                      <button
+                        type="button"
+                        class="h-8 shrink-0 cursor-pointer self-start rounded-md border border-warn px-3 text-xs font-semibold text-warn transition-colors hover:bg-warn-soft"
+                        onclick={() => grantPermission(item.meta.id)}
+                      >
+                        Grant permission
+                      </button>
+                    {/if}
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+          </div>
+        </section>
+    </div>
   </div>
 </main>
