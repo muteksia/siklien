@@ -235,7 +235,7 @@
         placeholder="Search modules..."
         aria-label="Search modules"
         bind:value={query}
-        class="min-w-0 flex-1 bg-transparent text-xs text-ink placeholder:text-muted focus:outline-none"
+        class="min-w-0 flex-1 bg-transparent text-xs text-ink placeholder:text-muted focus:outline-none!"
       />
     </label>
 
