@@ -1,0 +1,6 @@
+{
+    "format_version": 0,
+    "name": "Google Title Logo Changer",
+    "url": "^.*google\\.com.*$",
+    "js": "script.js"
+}
