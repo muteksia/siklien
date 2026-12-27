@@ -181,7 +181,7 @@
   class="flex h-100 w-100 flex-col overflow-hidden border border-[#4d4b56] bg-[#26262b] text-white"
 >
   <header class="flex items-center justify-between px-4 py-3">
-    <h1 class="text-sm font-medium leading-none">Modules</h1>
+    <h1 class="text-sm font-medium leading-none">SiKlien</h1>
     <button
       class="flex h-6.5 w-6.5 shrink-0 items-center justify-center rounded border border-[#4d4b56] text-white hover:cursor-pointer hover:bg-[#33333a]"
       aria-label="Add module"
@@ -248,7 +248,7 @@
       class="cursor-pointer rounded border border-[#4d4b56] px-2 py-0.5 text-[11px] text-[#c0c0c5] hover:bg-[#33333a]"
       onclick={() => chrome.runtime.openOptionsPage()}
     >
-      Watcher
+      Hot Swap
     </button>
   </footer>
 </main>

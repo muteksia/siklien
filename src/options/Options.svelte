@@ -9,34 +9,34 @@
   import type ModuleMeta from "../lib/module_meta";
   import { getSavedModules, STORAGE_KEYS } from "../lib/storage";
   import {
-    isWatching,
-    startWatch,
-    stopAllWatches,
-    stopWatch,
-    type WatchStatus,
-  } from "../lib/watch";
+    isHotSwapping,
+    startHotSwap,
+    stopAllHotSwaps,
+    stopHotSwap,
+    type HotSwapStatus,
+  } from "../lib/hot_swap";
 
-  interface WatchedModuleState {
+  interface HotSwapModuleState {
     meta: ModuleMeta;
-    status: WatchStatus;
+    status: HotSwapStatus;
     error?: string;
     lastAppliedAt?: number;
   }
 
-  let isWatch = $state(false);
-  let moduleStates = $state<WatchedModuleState[]>([]);
+  let isHotSwap = $state(false);
+  let moduleStates = $state<HotSwapModuleState[]>([]);
 
   function updateModuleState(
     id: string,
-    patch: Partial<WatchedModuleState>,
+    patch: Partial<HotSwapModuleState>,
   ) {
     moduleStates = moduleStates.map((item) =>
       item.meta.id === id ? { ...item, ...patch } : item,
     );
   }
 
-  function startWatchingModule(id: string, dir: FileSystemDirectoryHandle) {
-    startWatch(id, dir, {
+  function startModuleHotSwap(id: string, dir: FileSystemDirectoryHandle) {
+    startHotSwap(id, dir, {
       onStatus: (status, message) => {
         updateModuleState(id, {
           status,
@@ -58,8 +58,8 @@
     const activeIds = new Set(activeModules.map((m) => m.id));
 
     for (const prev of moduleStates) {
-      if (!activeIds.has(prev.meta.id) && isWatching(prev.meta.id)) {
-        stopWatch(prev.meta.id);
+      if (!activeIds.has(prev.meta.id) && isHotSwapping(prev.meta.id)) {
+        stopHotSwap(prev.meta.id);
       }
     }
 
@@ -76,14 +76,14 @@
     }
 
     const prevMap = new Map(moduleStates.map((s) => [s.meta.id, s]));
-    const nextStates: WatchedModuleState[] = [];
+    const nextStates: HotSwapModuleState[] = [];
 
     for (const module of activeModules) {
       const prev = prevMap.get(module.id);
       const dir = handles.get(module.id);
 
       if (!dir) {
-        if (isWatching(module.id)) stopWatch(module.id);
+        if (isHotSwapping(module.id)) stopHotSwap(module.id);
         nextStates.push({
           meta: module,
           status: "missing-handle",
@@ -99,23 +99,23 @@
       }
 
       if (perm !== "granted") {
-        if (isWatching(module.id)) stopWatch(module.id);
+        if (isHotSwapping(module.id)) stopHotSwap(module.id);
         nextStates.push({
           meta: module,
           status: "needs-permission",
-          error: "Read permission required to watch this folder.",
+          error: "Read permission required to hot-swap this folder.",
           lastAppliedAt: prev?.lastAppliedAt,
         });
         continue;
       }
 
-      if (isWatch) {
-        if (!isWatching(module.id)) {
-          startWatchingModule(module.id, dir);
+      if (isHotSwap) {
+        if (!isHotSwapping(module.id)) {
+          startModuleHotSwap(module.id, dir);
         }
         nextStates.push({
           meta: module,
-          status: prev?.status === "error" ? "error" : "watching",
+          status: prev?.status === "error" ? "error" : "active",
           error: prev?.status === "error" ? prev.error : undefined,
           lastAppliedAt: prev?.lastAppliedAt,
         });
@@ -132,13 +132,13 @@
   }
 
   async function start() {
-    isWatch = true;
+    isHotSwap = true;
     await syncModulesFromStorage(true);
   }
 
   function stop() {
-    stopAllWatches();
-    isWatch = false;
+    stopAllHotSwaps();
+    isHotSwap = false;
     moduleStates = moduleStates.map((item) =>
       item.status === "missing-handle" || item.status === "needs-permission"
         ? item
@@ -159,18 +159,18 @@
     const granted = await requestReadPermission(dir);
     if (!granted) return;
 
-    if (isWatch) {
-      startWatchingModule(id, dir);
-      updateModuleState(id, { status: "watching", error: undefined });
+    if (isHotSwap) {
+      startModuleHotSwap(id, dir);
+      updateModuleState(id, { status: "active", error: undefined });
     } else {
       updateModuleState(id, { status: "stopped", error: undefined });
     }
   }
 
-  function formatStatusLabel(status: WatchStatus): string {
+  function formatStatusLabel(status: HotSwapStatus): string {
     switch (status) {
-      case "watching":
-        return "Watching";
+      case "active":
+        return "Hot Swapping";
       case "stopped":
         return "Stopped";
       case "needs-permission":
@@ -198,12 +198,12 @@
     };
 
     chrome.storage.onChanged.addListener(onStorageChanged);
-    window.addEventListener("pagehide", stopAllWatches);
+    window.addEventListener("pagehide", stopAllHotSwaps);
 
     return () => {
       chrome.storage.onChanged.removeListener(onStorageChanged);
-      window.removeEventListener("pagehide", stopAllWatches);
-      stopAllWatches();
+      window.removeEventListener("pagehide", stopAllHotSwaps);
+      stopAllHotSwaps();
     };
   });
 </script>
@@ -212,29 +212,29 @@
   class="min-h-screen bg-neutral-100 p-8 text-neutral-900 dark:bg-neutral-900 dark:text-neutral-100"
 >
   <div class="mx-auto max-w-xl space-y-6">
-    <h1 class="text-2xl font-semibold">Client Side Studio Options</h1>
+    <h1 class="text-2xl font-semibold">SiKlien Options</h1>
 
     <section
       class="space-y-4 rounded-xl border border-neutral-200 bg-white p-5 shadow-sm dark:border-neutral-700 dark:bg-neutral-800"
     >
       <div class="space-y-1">
-        <h2 class="text-lg font-medium">Watcher</h2>
+        <h2 class="text-lg font-medium">Hot Swap</h2>
         <p class="text-sm text-neutral-600 dark:text-neutral-400">
-          Keep this options page open to watch active modules for changes.
+          Keep this options page open to hot-swap active client-side modules when local files change.
         </p>
       </div>
 
       <div
         class="rounded-lg border-l-4 border-amber-400 bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
       >
-        <strong>Note:</strong> Keep this tab open. Closing it stops the watcher.
+        <strong>Note:</strong> Keep this tab open. Closing it stops Hot Swap.
       </div>
 
       <button
         class="cursor-pointer rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-700 active:scale-95"
-        onclick={isWatch ? stop : start}
+        onclick={isHotSwap ? stop : start}
       >
-        {isWatch ? "Stop Watcher" : "Start Watcher"}
+        {isHotSwap ? "Stop Hot Swap" : "Start Hot Swap"}
       </button>
 
       <div class="space-y-2 border-t border-neutral-200 pt-4 dark:border-neutral-700">
@@ -244,7 +244,7 @@
 
         {#if moduleStates.length === 0}
           <p class="text-sm text-neutral-500 dark:text-neutral-400">
-            No active modules. Activate a module from the extension popup.
+            No active modules. Activate a client-side module from the SiKlien popup.
           </p>
         {:else}
           <ul class="space-y-2">
@@ -256,7 +256,7 @@
                   <div class="flex items-center gap-2">
                     <span class="truncate font-medium">{item.meta.name}</span>
                     <span
-                      class="rounded px-2 py-0.5 text-xs font-medium {item.status === 'watching'
+                      class="rounded px-2 py-0.5 text-xs font-medium {item.status === 'active'
                         ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
                         : item.status === 'needs-permission'
                           ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'

@@ -2,16 +2,17 @@ import { defineManifest } from "@crxjs/vite-plugin";
 
 export default defineManifest({
   manifest_version: 3,
-  name: "Client Side Studio",
+  name: "SiKlien",
   version: "0.0.0",
-  description: "No description.",
+  description:
+    "Client-side module manager with seamless Hot Swap for local CSS, HTML, and JavaScript modules.",
   background: {
     service_worker: "src/background.ts",
     type: "module",
   },
   action: {
     default_popup: "popup.html",
-    default_title: "Click to open",
+    default_title: "SiKlien",
   },
   options_page: "options.html",
   permissions: ["storage", "scripting", "tabs", "userScripts"],

@@ -17,7 +17,7 @@ import {
   teardownJsModules,
 } from "./injectors";
 
-const LOG = "[Client Side Studio]";
+const LOG = "[SiKlien]";
 
 export interface LayerPlan {
   /** Previously applied IDs no longer present in desired items (or whose layer became empty). */

@@ -8,25 +8,25 @@ import {
 } from "./module_utils";
 import { getBundle, getSavedModules, setBundle } from "./storage";
 
-export type WatchStatus =
-  | "watching"
+export type HotSwapStatus =
+  | "active"
   | "stopped"
   | "needs-permission"
   | "missing-handle"
   | "error";
 
-export interface WatchCallbacks {
-  onStatus?: (status: WatchStatus, message?: string) => void;
+export interface HotSwapCallbacks {
+  onStatus?: (status: HotSwapStatus, message?: string) => void;
   onApplied?: (timestamp: number) => void;
 }
 
-interface WatcherEntry {
+interface HotSwapEntry {
   stopped: boolean;
   timerId?: number;
 }
 
 const POLL_INTERVAL_MS = 500;
-const watchers = new Map<string, WatcherEntry>();
+const hotSwaps = new Map<string, HotSwapEntry>();
 
 async function computeSignature(
   dir: FileSystemDirectoryHandle,
@@ -58,45 +58,45 @@ function getErrorMessage(err: unknown): string {
 }
 
 /**
- * Watches an active module directory for file changes using recursive `setTimeout`
- * so slow disk reads never overlap and `stopWatch` prevents post-stop writes.
+ * Polls an active module directory for file changes using recursive `setTimeout`
+ * so slow disk reads never overlap and `stopHotSwap` prevents post-stop writes.
  */
-export function startWatch(
+export function startHotSwap(
   id: string,
   dir: FileSystemDirectoryHandle,
-  callbacks?: WatchCallbacks,
+  callbacks?: HotSwapCallbacks,
 ) {
-  if (watchers.has(id)) return;
+  if (hotSwaps.has(id)) return;
 
-  const entry: WatcherEntry = { stopped: false };
-  watchers.set(id, entry);
+  const entry: HotSwapEntry = { stopped: false };
+  hotSwaps.set(id, entry);
 
   let lastSignature: string | null = null;
 
   const scheduleNext = () => {
-    if (entry.stopped || watchers.get(id) !== entry) return;
+    if (entry.stopped || hotSwaps.get(id) !== entry) return;
     entry.timerId = window.setTimeout(pollOnce, POLL_INTERVAL_MS);
   };
 
   async function pollOnce() {
-    if (entry.stopped || watchers.get(id) !== entry) return;
+    if (entry.stopped || hotSwaps.get(id) !== entry) return;
 
     try {
       if (!(await isModuleActive(id))) {
-        stopWatch(id);
+        stopHotSwap(id);
         callbacks?.onStatus?.("stopped");
         return;
       }
 
       const { signature, manifest } = await computeSignature(dir);
-      if (entry.stopped || watchers.get(id) !== entry) return;
+      if (entry.stopped || hotSwaps.get(id) !== entry) return;
 
       if (lastSignature === null) {
         const bundle = await buildBundleFromManifest(dir, manifest);
-        if (entry.stopped || watchers.get(id) !== entry) return;
+        if (entry.stopped || hotSwaps.get(id) !== entry) return;
 
         const stored = await getBundle(id);
-        if (entry.stopped || watchers.get(id) !== entry) return;
+        if (entry.stopped || hotSwaps.get(id) !== entry) return;
 
         if (!areBundlesEqual(stored, bundle)) {
           await setBundle(id, bundle);
@@ -104,26 +104,26 @@ export function startWatch(
         }
 
         lastSignature = signature;
-        callbacks?.onStatus?.("watching");
+        callbacks?.onStatus?.("active");
       } else if (signature !== lastSignature) {
         const bundle = await buildBundleFromManifest(dir, manifest);
-        if (entry.stopped || watchers.get(id) !== entry) return;
+        if (entry.stopped || hotSwaps.get(id) !== entry) return;
 
         await setBundle(id, bundle);
         lastSignature = signature;
-        callbacks?.onStatus?.("watching");
+        callbacks?.onStatus?.("active");
         callbacks?.onApplied?.(Date.now());
       }
     } catch (err) {
       if (isPermissionError(err)) {
-        stopWatch(id);
+        stopHotSwap(id);
         callbacks?.onStatus?.(
           "needs-permission",
           "Permission denied or revoked.",
         );
         return;
       }
-      console.error("[watch]", id, err);
+      console.error("[hot-swap]", id, err);
       callbacks?.onStatus?.("error", getErrorMessage(err));
     } finally {
       scheduleNext();
@@ -133,22 +133,22 @@ export function startWatch(
   void pollOnce();
 }
 
-export function stopWatch(id: string) {
-  const entry = watchers.get(id);
+export function stopHotSwap(id: string) {
+  const entry = hotSwaps.get(id);
   if (!entry) return;
   entry.stopped = true;
   if (entry.timerId !== undefined) {
     clearTimeout(entry.timerId);
   }
-  watchers.delete(id);
+  hotSwaps.delete(id);
 }
 
-export function stopAllWatches() {
-  for (const id of Array.from(watchers.keys())) {
-    stopWatch(id);
+export function stopAllHotSwaps() {
+  for (const id of Array.from(hotSwaps.keys())) {
+    stopHotSwap(id);
   }
 }
 
-export function isWatching(id: string): boolean {
-  return watchers.has(id);
+export function isHotSwapping(id: string): boolean {
+  return hotSwaps.has(id);
 }

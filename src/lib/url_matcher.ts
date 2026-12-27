@@ -52,7 +52,7 @@ export function compileRegexes(patterns: string[]): RegExp[] {
       regexes.push(compiled);
     } catch (err) {
       regexCache.set(pattern, null);
-      console.warn("[Client Side Studio] Invalid URL regex:", pattern, err);
+      console.warn("[SiKlien] Invalid URL regex:", pattern, err);
     }
   }
 

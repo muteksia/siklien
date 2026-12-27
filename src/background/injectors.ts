@@ -1,4 +1,4 @@
-const LOG = "[Client Side Studio]";
+const LOG = "[SiKlien]";
 
 /**
  * Inserts non-empty stylesheets via `chrome.scripting.insertCSS` so they bypass
@@ -24,7 +24,7 @@ export async function removeCssList(tabId: number, cssList: string[]) {
 
 /**
  * Removes injected HTML blocks for one or more modules in a single IPC call.
- * Uses comment boundary markers (`css-studio-start:<id>` / `css-studio-end:<id>`)
+ * Uses comment boundary markers (`siklien-start:<id>` / `siklien-end:<id>`)
  * so no wrapper `<div>` is needed and page CSS selectors remain unaffected.
  */
 export async function removeHtmlBlocks(tabId: number, moduleIds: string[]) {
@@ -35,7 +35,7 @@ export async function removeHtmlBlocks(tabId: number, moduleIds: string[]) {
     func: (ids: string[]) => {
       if (!document.body) return;
       const startTags = new Map(
-        ids.map((id) => [`css-studio-start:${id}`, `css-studio-end:${id}`]),
+        ids.map((id) => [`siklien-start:${id}`, `siklien-end:${id}`]),
       );
       const walker = document.createTreeWalker(
         document.body,
@@ -89,8 +89,8 @@ export async function applyHtmlList(
     func: (id: string, items: string[]) => {
       if (!document.body) return;
 
-      const startTag = `css-studio-start:${id}`;
-      const endTag = `css-studio-end:${id}`;
+      const startTag = `siklien-start:${id}`;
+      const endTag = `siklien-end:${id}`;
       const walker = document.createTreeWalker(
         document.body,
         NodeFilter.SHOW_COMMENT,
@@ -132,7 +132,7 @@ export async function applyHtmlList(
 function buildTeardownScript(moduleIds: string[]): string {
   const idsLiteral = JSON.stringify(moduleIds);
   return `(function () {
-    const root = globalThis.__cssStudio;
+    const root = globalThis.__siklien;
     if (!root) return;
     for (const id of ${idsLiteral}) {
       const controller = root.controllers?.get(id);
@@ -154,7 +154,7 @@ function buildTeardownScript(moduleIds: string[]): string {
 function buildWrappedJs(moduleId: string, code: string): string {
   const idLiteral = JSON.stringify(moduleId);
   return `(async function () {
-    const root = (globalThis.__cssStudio ??= {
+    const root = (globalThis.__siklien ??= {
       cleanups: new Map(),
       controllers: new Map(),
     });

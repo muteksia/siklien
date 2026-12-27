@@ -6,7 +6,7 @@ import { clearAppliedTabState } from "./lib/applied_store";
 import { STORAGE_KEYS } from "./lib/storage";
 import { isInjectableUrl } from "./lib/url_matcher";
 
-const LOG = "[Client Side Studio]";
+const LOG = "[SiKlien]";
 const tabQueues = new Map<number, Promise<void>>();
 
 /** Serializes all state mutations and script injections per tab to avoid races. */
