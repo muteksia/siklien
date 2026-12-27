@@ -3,14 +3,13 @@
   import {
     deleteHandle,
     getHandle,
-    getHandleWithReadWritePermission,
+    getHandleWithReadPermission,
     saveHandle,
   } from "../lib/handle_store";
-  import type ModuleBundle from "../lib/module_bundle";
   import type ModuleManifest from "../lib/module_manifest";
   import type ModuleMeta from "../lib/module_meta";
   import { onMount } from "svelte";
-  import { readText, toArray } from "../lib/module_utils";
+  import { buildBundle } from "../lib/module_utils";
 
   // Must match the row height class (h-8 = 32px)
   const ROW_HEIGHT = 32;
@@ -102,51 +101,44 @@
 
   // Remove a module by id
   async function removeModule(id: string) {
-    await deleteHandle(id);
     modules = modules.filter((module) => module.id !== id);
     await saveModules();
-  }
-
-  async function buildBundle(
-    dir: FileSystemDirectoryHandle,
-  ): Promise<ModuleBundle> {
-    const manifest = JSON.parse(
-      await readText(dir, "manifest.json"),
-    ) as ModuleManifest;
-    const readAll = (names: string | string[] | undefined) =>
-      Promise.all(toArray(names).map((name) => readText(dir, name)));
-
-    return {
-      url: toArray(manifest.url),
-      css: await readAll(manifest.css),
-      html: await readAll(manifest.html),
-      js: await readAll(manifest.js),
-    };
+    await deleteHandle(id);
+    await chrome.storage.local.remove(`bundle_${id}`);
   }
 
   async function toggleActive(id: string) {
+    addError = "";
     const current = modules.find((m) => m.id === id);
     if (!current) return;
 
     const willBeActive = !current.active;
+    const nextModules = modules.map((m) =>
+      m.id === id ? { ...m, active: willBeActive } : m,
+    );
 
     if (willBeActive) {
-      const dir = await getHandleWithReadWritePermission(id);
+      const dir = await getHandleWithReadPermission(id);
       if (!dir) {
         addError = "Access permission to the module is denied.";
         return;
       }
-      const bundle = await buildBundle(dir);
-      await chrome.storage.local.set({ [`bundle_${id}`]: bundle });
+      try {
+        const bundle = await buildBundle(dir);
+        modules = nextModules;
+        await chrome.storage.local.set({
+          saved_modules: $state.snapshot(modules),
+          [`bundle_${id}`]: bundle,
+        });
+      } catch (err) {
+        addError =
+          err instanceof Error ? err.message : "Failed to load module files.";
+      }
     } else {
-      // stopDevWatch(id);
+      modules = nextModules;
+      await saveModules();
       await chrome.storage.local.remove(`bundle_${id}`);
     }
-
-    modules = modules.map((m) =>
-      m.id === id ? { ...m, active: willBeActive } : m,
-    );
-    await saveModules();
   }
 
   // Svelte attachment: scroll the inner text left on hover when it overflows
@@ -409,11 +401,17 @@
     </ul>
   </section>
 
-  <!-- Footer: module count summary -->
-  <footer class="px-4 py-3">
+  <!-- Footer: module count summary & watcher shortcut -->
+  <footer class="flex items-center justify-between px-4 py-3">
     <p class="text-[11px] text-[#9a999e]">
       Total modules: {modules.length} ({activeCount} active)
     </p>
+    <button
+      class="cursor-pointer rounded border border-[#4d4b56] px-2 py-0.5 text-[11px] text-[#c0c0c5] hover:bg-[#33333a]"
+      onclick={() => chrome.runtime.openOptionsPage()}
+    >
+      Watcher
+    </button>
   </footer>
 </main>
 

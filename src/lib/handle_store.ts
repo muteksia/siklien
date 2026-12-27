@@ -50,19 +50,33 @@ export async function deleteHandle(id: string) {
   db.close();
 }
 
-export async function getHandleWithReadWritePermission(
+export async function queryReadPermission(
+  handle: FileSystemHandle,
+): Promise<PermissionState> {
+  return handle.queryPermission({ mode: "read" });
+}
+
+export async function requestReadPermission(
+  handle: FileSystemHandle,
+): Promise<boolean> {
+  const opts = { mode: "read" as const };
+  try {
+    if ((await handle.queryPermission(opts)) === "granted") {
+      return true;
+    }
+    return (await handle.requestPermission(opts)) === "granted";
+  } catch {
+    // requestPermission throws SecurityError if transient user activation expired.
+    return false;
+  }
+}
+
+export async function getHandleWithReadPermission(
   id: string,
 ): Promise<FileSystemDirectoryHandle | null> {
   const handle = await getHandle(id);
   if (!handle) return null;
 
-  const opts = { mode: "readwrite" as const };
-  if ((await handle.queryPermission(opts)) === "granted") {
-    return handle as FileSystemDirectoryHandle;
-  }
-  // requestPermission just success if called from user click.
-  if ((await handle.requestPermission(opts)) === "granted") {
-    return handle as FileSystemDirectoryHandle;
-  }
-  return null;
+  const granted = await requestReadPermission(handle);
+  return granted ? (handle as FileSystemDirectoryHandle) : null;
 }
