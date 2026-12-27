@@ -204,7 +204,7 @@
       <h1 class="text-sm font-semibold leading-none">SiKlien</h1>
     </div>
     <button
-      class="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-line bg-surface text-muted transition-colors hover:bg-surface-raised hover:text-ink"
+      class="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-line bg-surface text-muted transition-colors hover:bg-surface-raised hover:text-ink hover:cursor-pointer"
       aria-label="Add module"
       onclick={addModuleFromFolder}
     >

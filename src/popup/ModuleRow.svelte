@@ -160,7 +160,7 @@
 
   <button
     type="button"
-    class="flex h-6 w-6 shrink-0 items-center justify-center rounded border border-danger/30 bg-danger-soft text-danger transition-colors hover:border-danger/60"
+    class="flex h-6 w-6 shrink-0 items-center justify-center rounded border border-danger/30 bg-danger-soft text-danger transition-colors hover:border-danger/60 hover:cursor-pointer"
     aria-label="Remove {module.name}"
     onclick={() => onRemove(module.id)}
   >
