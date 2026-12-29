@@ -9,7 +9,9 @@
   import type ModuleMeta from "../lib/module_meta";
   import {
     getDeveloperMode,
+    getHotSwapModuleIds,
     getSavedModules,
+    setHotSwapModuleIds,
     setDeveloperMode,
     STORAGE_KEYS,
   } from "../lib/storage";
@@ -38,6 +40,7 @@
   let activeTab = $state<"general" | "developer">("general");
   let themePreference = $state<ThemePreference>("system");
   let developerMode = $state(false);
+  let hotSwapModuleIds = $state<Set<string>>(new Set());
 
   function selectTab(tab: "general" | "developer") {
     activeTab = tab;
@@ -99,6 +102,11 @@
     const saved = await getSavedModules();
     const activeModules = saved.filter((m) => m.active);
     const activeIds = new Set(activeModules.map((m) => m.id));
+    const prunedIds = Array.from(hotSwapModuleIds).filter((id) => activeIds.has(id));
+    if (prunedIds.length !== hotSwapModuleIds.size) {
+      hotSwapModuleIds = new Set(prunedIds);
+      void setHotSwapModuleIds(prunedIds);
+    }
 
     for (const prev of moduleStates) {
       if (!activeIds.has(prev.meta.id) && isHotSwapping(prev.meta.id)) {
@@ -152,7 +160,7 @@
         continue;
       }
 
-      if (isHotSwap) {
+      if (isHotSwap && hotSwapModuleIds.has(module.id)) {
         if (!isHotSwapping(module.id)) {
           startModuleHotSwap(module.id, dir);
         }
@@ -163,6 +171,7 @@
           lastAppliedAt: prev?.lastAppliedAt,
         });
       } else {
+        if (isHotSwapping(module.id)) stopHotSwap(module.id);
         nextStates.push({
           meta: module,
           status: "stopped",
@@ -172,6 +181,27 @@
     }
 
     moduleStates = nextStates;
+  }
+
+  async function toggleHotSwapModule(id: string, event: Event) {
+    const selected = (event.currentTarget as HTMLInputElement).checked;
+    const next = new Set(hotSwapModuleIds);
+    if (selected) next.add(id);
+    else {
+      next.delete(id);
+      if (isHotSwapping(id)) stopHotSwap(id);
+      updateModuleState(id, { status: "stopped", error: undefined });
+    }
+    hotSwapModuleIds = next;
+    await setHotSwapModuleIds(Array.from(next));
+
+    if (isHotSwap && selected) {
+      const dir = (await getHandle(id)) as FileSystemDirectoryHandle | undefined;
+      if (dir) {
+        const granted = await requestReadPermission(dir);
+        if (granted) startModuleHotSwap(id, dir);
+      }
+    }
   }
 
   async function start() {
@@ -202,7 +232,7 @@
     const granted = await requestReadPermission(dir);
     if (!granted) return;
 
-    if (isHotSwap) {
+    if (isHotSwap && hotSwapModuleIds.has(id)) {
       startModuleHotSwap(id, dir);
       updateModuleState(id, { status: "active", error: undefined });
     } else {
@@ -237,7 +267,10 @@
       developerMode = enabled;
       if (!enabled && activeTab === "developer") activeTab = "general";
     });
-    void syncModulesFromStorage(false);
+    void getHotSwapModuleIds().then((ids) => {
+      hotSwapModuleIds = new Set(ids);
+      void syncModulesFromStorage(false);
+    });
 
     const onStorageChanged = (
       changes: Record<string, chrome.storage.StorageChange>,
@@ -252,6 +285,14 @@
           stop();
           if (activeTab === "developer") activeTab = "general";
         }
+      }
+
+      if (changes[STORAGE_KEYS.HOT_SWAP_MODULE_IDS]) {
+        const ids = changes[STORAGE_KEYS.HOT_SWAP_MODULE_IDS].newValue;
+        hotSwapModuleIds = new Set(
+          Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [],
+        );
+        void syncModulesFromStorage(false);
       }
 
       if (changes[STORAGE_KEYS.SAVED_MODULES]) {
@@ -405,7 +446,8 @@
 
           <button
             type="button"
-            class="h-10 cursor-pointer rounded-md bg-accent px-4 text-sm font-semibold text-canvas transition-opacity hover:opacity-90"
+            class="h-10 cursor-pointer rounded-md bg-accent px-4 text-sm font-semibold text-canvas transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={!isHotSwap && hotSwapModuleIds.size === 0}
             onclick={isHotSwap ? stop : start}
           >
             {isHotSwap ? "Stop Hot Swap" : "Start Hot Swap"}
@@ -426,7 +468,15 @@
                   <li
                     class="flex flex-col gap-3 border-b border-line py-4 text-sm sm:flex-row sm:items-start sm:justify-between"
                   >
-                    <div class="min-w-0 space-y-1.5">
+                    <label class="flex min-w-0 items-start gap-3">
+                      <input
+                        type="checkbox"
+                        class="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-accent"
+                        checked={hotSwapModuleIds.has(item.meta.id)}
+                        onchange={(event) => toggleHotSwapModule(item.meta.id, event)}
+                        aria-label={`Hot Swap ${item.meta.name}`}
+                      />
+                      <div class="min-w-0 space-y-1.5">
                       <div class="flex flex-wrap items-center gap-2">
                         <span class="max-w-full wrap-break-word font-medium">{item.meta.name}</span>
                         <span
@@ -451,7 +501,8 @@
                           Last applied: {formatTime(item.lastAppliedAt)}
                         </p>
                       {/if}
-                    </div>
+                      </div>
+                    </label>
 
                     {#if item.status === "needs-permission"}
                       <button

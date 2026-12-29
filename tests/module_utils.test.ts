@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import {
   areBundlesEqual,
+  buildBundleFromManifest,
   areStringArraysEqual,
   readManifest,
   resolveFileHandle,
@@ -46,6 +47,40 @@ describe("module_utils", () => {
       files: [{ path: "style.css", content: "body{color:red}" }],
       rules: [{ url: ["^https://a\\.com"], inject: ["style.css"] }],
     })).toBe(false);
+
+    const jsBase = {
+      files: [{ path: "script.js", content: "moduleReadFile('style.css')" }, { path: "style.css", content: "red" }],
+      rules: [{ url: ["^https://a\\.com"], inject: ["script.js"] }],
+    };
+    expect(areBundlesEqual(jsBase, {
+      files: [{ path: "script.js", content: "moduleReadFile('style.css')" }, { path: "style.css", content: "blue" }],
+      rules: [{ url: ["^https://a\\.com"], inject: ["script.js"] }],
+    })).toBe(false);
+  });
+
+  it("builds one file record and preserves rule injection order", async () => {
+    const dir = createMockDir({
+      "style.css": "body { background: red }",
+      "script.js": "const css = moduleReadFile('style.css');",
+    });
+
+    const bundle = await buildBundleFromManifest(dir, {
+      format_version: 0,
+      name: "Test",
+      files: ["style.css", "script.js"],
+      rules: [
+        {
+          url: "^https://example\\.com/watch$",
+          inject: ["script.js", "style.css"],
+        },
+      ],
+    });
+
+    expect(bundle.files).toEqual([
+      { path: "style.css", content: "body { background: red }" },
+      { path: "script.js", content: "const css = moduleReadFile('style.css');" },
+    ]);
+    expect(bundle.rules[0].inject).toEqual(["script.js", "style.css"]);
   });
 
   it("rejects empty or parent-traversal paths in resolveFileHandle", async () => {

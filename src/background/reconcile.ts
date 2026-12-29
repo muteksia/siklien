@@ -5,7 +5,10 @@ import {
 } from "../lib/applied_store";
 import type ModuleBundle from "../lib/module_bundle";
 import type ModuleMeta from "../lib/module_meta";
-import { areStringArraysEqual } from "../lib/module_utils";
+import {
+  areBundlesEqual,
+  areStringArraysEqual,
+} from "../lib/module_utils";
 import type { ModuleFile } from "../lib/module_bundle";
 import { getBundles, getSavedModules } from "../lib/storage";
 import { matchesUrl } from "../lib/url_matcher";
@@ -204,10 +207,7 @@ export async function reconcileTab(
   const jsPlan = planLayerUpdate(prevJsIds, desiredJsIds, (id) => {
     const prevBundle = prevState.modules[id]?.bundle;
     if (!prevBundle) return false;
-    return areStringArraysEqual(
-      getContents({ bundle: prevBundle }, "js"),
-      getContents(desiredById.get(id)!, "js"),
-    );
+    return areBundlesEqual(prevBundle, desiredById.get(id)!.bundle);
   });
 
   await teardownJsModules(tabId, jsPlan.toRemove);
