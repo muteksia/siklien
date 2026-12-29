@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { weakHashText } from "../src/lib/hot_swap";
 import {
   areBundlesEqual,
   buildBundleFromManifest,
@@ -27,6 +28,11 @@ function createMockDir(files: Record<string, string>): FileSystemDirectoryHandle
 }
 
 describe("module_utils", () => {
+  it("creates stable weak hashes for file signatures", () => {
+    expect(weakHashText("red")).toBe(weakHashText("red"));
+    expect(weakHashText("red")).not.toBe(weakHashText("blue"));
+  });
+
   it("normalizes values with toArray", () => {
     expect(toArray(undefined)).toEqual([]);
     expect(toArray("a.css")).toEqual(["a.css"]);

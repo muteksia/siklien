@@ -23,9 +23,21 @@ export interface HotSwapCallbacks {
 interface HotSwapEntry {
   stopped: boolean;
   timerId?: number;
+  debounceTimerId?: number;
+  pendingSignature?: string;
 }
 
 const POLL_INTERVAL_MS = 500;
+const DEBOUNCE_MS = 200;
+
+export function weakHashText(text: string): string {
+  let hash = 2166136261;
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
 const hotSwaps = new Map<string, HotSwapEntry>();
 
 async function computeSignature(
@@ -36,8 +48,10 @@ async function computeSignature(
 
   const entries = await Promise.all(
     names.map(async (name) => {
-      const file = await (await resolveFileHandle(dir, name)).getFile();
-      return `${name}:${file.lastModified}:${file.size}`;
+      const handle = await resolveFileHandle(dir, name);
+      const file = await handle.getFile();
+      const text = await file.text();
+      return `${name}:${file.lastModified}:${file.size}:${weakHashText(text)}`;
     }),
   );
 
@@ -106,13 +120,43 @@ export function startHotSwap(
         lastSignature = signature;
         callbacks?.onStatus?.("active");
       } else if (signature !== lastSignature) {
-        const bundle = await buildBundleFromManifest(dir, manifest);
-        if (entry.stopped || hotSwaps.get(id) !== entry) return;
+        if (entry.pendingSignature === signature) return;
 
-        await setBundle(id, bundle);
-        lastSignature = signature;
-        callbacks?.onStatus?.("active");
-        callbacks?.onApplied?.(Date.now());
+        if (entry.debounceTimerId !== undefined) {
+          clearTimeout(entry.debounceTimerId);
+        }
+        entry.pendingSignature = signature;
+        entry.debounceTimerId = window.setTimeout(async () => {
+          entry.debounceTimerId = undefined;
+          if (entry.stopped || hotSwaps.get(id) !== entry) return;
+
+          try {
+            const latest = await computeSignature(dir);
+            if (entry.stopped || hotSwaps.get(id) !== entry) return;
+
+            const bundle = await buildBundleFromManifest(dir, latest.manifest);
+            if (entry.stopped || hotSwaps.get(id) !== entry) return;
+
+            await setBundle(id, bundle);
+            lastSignature = latest.signature;
+            entry.pendingSignature = undefined;
+            callbacks?.onStatus?.("active");
+            callbacks?.onApplied?.(Date.now());
+          } catch (err) {
+            entry.pendingSignature = undefined;
+            if (isPermissionError(err)) {
+              stopHotSwap(id);
+              callbacks?.onStatus?.("needs-permission", "Permission denied or revoked.");
+              return;
+            }
+            console.error("[hot-swap]", err);
+            callbacks?.onStatus?.("error", getErrorMessage(err));
+          }
+        }, DEBOUNCE_MS);
+      } else if (entry.pendingSignature !== undefined) {
+        if (entry.debounceTimerId !== undefined) clearTimeout(entry.debounceTimerId);
+        entry.debounceTimerId = undefined;
+        entry.pendingSignature = undefined;
       }
     } catch (err) {
       if (isPermissionError(err)) {
@@ -140,6 +184,10 @@ export function stopHotSwap(id: string) {
   if (entry.timerId !== undefined) {
     clearTimeout(entry.timerId);
   }
+  if (entry.debounceTimerId !== undefined) {
+    clearTimeout(entry.debounceTimerId);
+  }
+  entry.pendingSignature = undefined;
   hotSwaps.delete(id);
 }
 
