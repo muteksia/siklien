@@ -22,6 +22,8 @@
     }
   `;
 
+  const STORAGE_KEY = "ytvcl-panel-height";
+
   // Supported YouTube layouts. The first one whose probe element exists wins.
   const TARGETS = [
     {
@@ -189,6 +191,23 @@
    * Layout
    * ========================================================= */
 
+  function loadSavedHeight() {
+    try {
+      const v = parseFloat(localStorage.getItem(STORAGE_KEY));
+      return Number.isFinite(v) ? v : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function saveHeight(h) {
+    try {
+      localStorage.setItem(STORAGE_KEY, String(h));
+    } catch (_) {
+      // Storage not available (private mode or something), skip.
+    }
+  }
+
   function clampHeight(h) {
     return Math.round(Math.min(Math.max(h, 0), window.innerHeight));
   }
@@ -295,6 +314,9 @@
       state.layoutRaf = 0;
     }
     flushPendingHeight();
+
+    // Save the last height for next use.
+    saveHeight(state.height);
   }
 
   /* =========================================================
@@ -332,7 +354,8 @@
     document.body.appendChild(handle);
     state.handle = handle;
 
-    applyHeight(el.getBoundingClientRect().height);
+    const saved = loadSavedHeight();
+    applyHeight(saved ?? el.getBoundingClientRect().height);
   }
 
   function restoreStyle(el, original) {
