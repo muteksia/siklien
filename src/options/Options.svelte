@@ -7,7 +7,12 @@
     requestReadPermission,
   } from "../lib/handle_store";
   import type ModuleMeta from "../lib/module_meta";
-  import { getSavedModules, STORAGE_KEYS } from "../lib/storage";
+  import {
+    getDeveloperMode,
+    getSavedModules,
+    setDeveloperMode,
+    STORAGE_KEYS,
+  } from "../lib/storage";
   import {
     isHotSwapping,
     startHotSwap,
@@ -32,6 +37,7 @@
   let moduleStates = $state<HotSwapModuleState[]>([]);
   let activeTab = $state<"general" | "developer">("general");
   let themePreference = $state<ThemePreference>("system");
+  let developerMode = $state(false);
 
   function selectTab(tab: "general" | "developer") {
     activeTab = tab;
@@ -41,6 +47,7 @@
   function onTabKeydown(event: KeyboardEvent) {
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
     event.preventDefault();
+    if (!developerMode) return;
     selectTab(activeTab === "general" ? "developer" : "general");
   }
 
@@ -49,6 +56,17 @@
       .value as ThemePreference;
     themePreference = preference;
     await saveThemePreference(preference);
+  }
+
+  async function updateDeveloperMode(event: Event) {
+    const enabled = (event.currentTarget as HTMLInputElement).checked;
+    developerMode = enabled;
+    await setDeveloperMode(enabled);
+
+    if (!enabled) {
+      stop();
+      if (activeTab === "developer") activeTab = "general";
+    }
   }
 
   function updateModuleState(
@@ -215,14 +233,30 @@
     void initializeTheme().then((preference) => {
       themePreference = preference;
     });
+    void getDeveloperMode().then((enabled) => {
+      developerMode = enabled;
+      if (!enabled && activeTab === "developer") activeTab = "general";
+    });
     void syncModulesFromStorage(false);
 
     const onStorageChanged = (
       changes: Record<string, chrome.storage.StorageChange>,
       area: string,
     ) => {
-      if (area !== "local" || !changes[STORAGE_KEYS.SAVED_MODULES]) return;
-      void syncModulesFromStorage(false);
+      if (area !== "local") return;
+
+      if (changes[STORAGE_KEYS.DEVELOPER_MODE]) {
+        const enabled = changes[STORAGE_KEYS.DEVELOPER_MODE].newValue === true;
+        developerMode = enabled;
+        if (!enabled) {
+          stop();
+          if (activeTab === "developer") activeTab = "general";
+        }
+      }
+
+      if (changes[STORAGE_KEYS.SAVED_MODULES]) {
+        void syncModulesFromStorage(false);
+      }
     };
 
     chrome.storage.onChanged.addListener(onStorageChanged);
@@ -267,6 +301,7 @@
       >
         General
       </button>
+      {#if developerMode}
       <button
         id="tab-developer"
         type="button"
@@ -282,6 +317,7 @@
       >
         Developer
       </button>
+      {/if}
     </div>
 
     <div
@@ -313,6 +349,25 @@
           </label>
         </div>
 
+        <div class="flex flex-col gap-4 py-6 sm:flex-row sm:items-center sm:justify-between">
+          <div class="space-y-1">
+            <h2 class="text-base font-semibold">Developer Mode</h2>
+            <p class="text-sm text-muted">
+              Enable Hot Swap and page snapshots.
+            </p>
+          </div>
+          <label class="inline-flex cursor-pointer items-center gap-3 text-sm">
+            <span class="text-muted">{developerMode ? "On" : "Off"}</span>
+            <input
+              type="checkbox"
+              role="switch"
+              class="h-5 w-9 cursor-pointer accent-accent"
+              checked={developerMode}
+              onchange={updateDeveloperMode}
+            />
+          </label>
+        </div>
+
         <div class="space-y-1 py-6">
           <h2 class="text-base font-semibold">About</h2>
           <p class="text-sm text-muted">
@@ -320,6 +375,7 @@
           </p>
         </div>
     </div>
+    {#if developerMode}
     <div
       id="panel-developer"
       role="tabpanel"
@@ -413,5 +469,6 @@
           </div>
         </section>
     </div>
+    {/if}
   </div>
 </main>

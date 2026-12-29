@@ -2,10 +2,20 @@ import type ModuleBundle from "./module_bundle";
 import type ModuleMeta from "./module_meta";
 
 export const STORAGE_KEYS = {
+  DEVELOPER_MODE: "developer_mode",
   SAVED_MODULES: "saved_modules",
   bundle: (id: string) => `bundle_${id}`,
   appliedTab: (tabId: number) => `applied_tab_${tabId}`,
 } as const;
+
+export async function getDeveloperMode(): Promise<boolean> {
+  const result = await chrome.storage.local.get(STORAGE_KEYS.DEVELOPER_MODE);
+  return result[STORAGE_KEYS.DEVELOPER_MODE] === true;
+}
+
+export async function setDeveloperMode(enabled: boolean): Promise<void> {
+  await chrome.storage.local.set({ [STORAGE_KEYS.DEVELOPER_MODE]: enabled });
+}
 
 export async function getSavedModules(): Promise<ModuleMeta[]> {
   const result = (await chrome.storage.local.get(

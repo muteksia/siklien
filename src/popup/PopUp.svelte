@@ -11,9 +11,11 @@
   import { buildBundle, readManifest } from "../lib/module_utils";
   import {
     activateModuleBundle,
+    getDeveloperMode,
     getSavedModules,
     removeBundle,
     setSavedModules,
+    STORAGE_KEYS,
   } from "../lib/storage";
   import { initializeTheme } from "../lib/theme";
   import ModuleRow from "./ModuleRow.svelte";
@@ -25,6 +27,7 @@
   let modules = $state<ModuleMeta[]>([]);
   let query = $state("");
   let addError = $state("");
+  let developerMode = $state(false);
 
   let dragId = $state<string | null>(null);
   let dragStartY = $state(0);
@@ -187,9 +190,29 @@
     return 0;
   }
 
-  onMount(async () => {
+  onMount(() => {
     void initializeTheme();
-    modules = await getSavedModules();
+    void getSavedModules().then((saved) => {
+      modules = saved;
+    });
+    void getDeveloperMode().then((enabled) => {
+      developerMode = enabled;
+    });
+
+    const onStorageChanged = (
+      changes: Record<string, chrome.storage.StorageChange>,
+      area: string,
+    ) => {
+      if (area !== "local") return;
+      if (changes[STORAGE_KEYS.DEVELOPER_MODE]) {
+        developerMode = changes[STORAGE_KEYS.DEVELOPER_MODE].newValue === true;
+      }
+    };
+
+    chrome.storage.onChanged.addListener(onStorageChanged);
+    return () => {
+      chrome.storage.onChanged.removeListener(onStorageChanged);
+    };
   });
 </script>
 
@@ -284,7 +307,9 @@
       <span class="text-good">{activeCount} active</span>
     </p>
     <div class="flex flex-row gap-2">
-      <SnapshotButton />
+      {#if developerMode}
+        <SnapshotButton />
+      {/if}
       <button
         class="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 text-xs font-medium text-ink transition-colors hover:bg-surface-raised"
         onclick={() => chrome.runtime.openOptionsPage()}
