@@ -15,6 +15,13 @@ export default defineManifest({
     default_title: "SiKlien",
   },
   options_page: "options.html",
-  permissions: ["storage", "scripting", "tabs", "userScripts"],
+  permissions: [
+    "storage",
+    "scripting",
+    "tabs",
+    "userScripts",
+    "downloads",
+    "debugger",
+  ],
   host_permissions: ["<all_urls>"],
 });

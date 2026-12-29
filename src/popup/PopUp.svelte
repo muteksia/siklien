@@ -17,6 +17,7 @@
   } from "../lib/storage";
   import { initializeTheme } from "../lib/theme";
   import ModuleRow from "./ModuleRow.svelte";
+  import SnapshotButton from "./SnapshotButton.svelte";
 
   // Must match the row height class in ModuleRow.svelte (h-8 = 32px).
   const ROW_HEIGHT = 32;
@@ -168,7 +169,8 @@
   async function reorderModule(id: string, direction: -1 | 1) {
     const currentIndex = modules.findIndex((module) => module.id === id);
     const nextIndex = currentIndex + direction;
-    if (currentIndex < 0 || nextIndex < 0 || nextIndex >= modules.length) return;
+    if (currentIndex < 0 || nextIndex < 0 || nextIndex >= modules.length)
+      return;
 
     const next = [...modules];
     const [moved] = next.splice(currentIndex, 1);
@@ -196,8 +198,16 @@
 >
   <header class="flex items-center justify-between px-4 py-3">
     <div class="flex items-center gap-2.5">
-      <span class="flex h-7 w-7 items-center justify-center rounded-md bg-accent-soft text-accent" aria-hidden="true">
-        <svg class="h-4 w-4 fill-none stroke-current stroke-2" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
+      <span
+        class="flex h-7 w-7 items-center justify-center rounded-md bg-accent-soft text-accent"
+        aria-hidden="true"
+      >
+        <svg
+          class="h-4 w-4 fill-none stroke-current stroke-2"
+          viewBox="0 0 24 24"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
           <path d="M4 7h16M4 12h10M4 17h7" />
         </svg>
       </span>
@@ -223,7 +233,12 @@
     class="flex min-h-0 flex-1 flex-col gap-3 border-y border-line px-4 py-3"
   >
     {#if addError}
-      <p class="rounded-md bg-danger-soft px-2.5 py-2 text-xs text-danger" role="alert">{addError}</p>
+      <p
+        class="rounded-md bg-danger-soft px-2.5 py-2 text-xs text-danger"
+        role="alert"
+      >
+        {addError}
+      </p>
     {/if}
 
     <label
@@ -265,14 +280,18 @@
 
   <footer class="flex items-center justify-between gap-2 px-4 py-3">
     <p class="min-w-0 truncate text-[11px] text-muted">
-      {modules.length} modules · <span class="text-good">{activeCount} active</span>
+      {modules.length} modules ·
+      <span class="text-good">{activeCount} active</span>
     </p>
-    <button
-      class="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 text-xs font-medium text-ink transition-colors hover:bg-surface-raised"
-      onclick={() => chrome.runtime.openOptionsPage()}
-    >
-      Options
-    </button>
+    <div class="flex flex-row gap-2">
+      <SnapshotButton />
+      <button
+        class="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 text-xs font-medium text-ink transition-colors hover:bg-surface-raised"
+        onclick={() => chrome.runtime.openOptionsPage()}
+      >
+        Options
+      </button>
+    </div>
   </footer>
 </main>
 
