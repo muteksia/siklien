@@ -106,11 +106,13 @@
     }
 
     /* Background color matches the current theme */
-    #player.${PLAYER_BG_CLASS} {
+    #player.${PLAYER_BG_CLASS}, 
+    #chat {
       background-color: #ffffff !important;
     }
 
-    html[dark] #player.${PLAYER_BG_CLASS} {
+    html[dark] #player.${PLAYER_BG_CLASS},
+    html[dark] #chat {
       background-color: #0f0f0f !important;
     }
 
