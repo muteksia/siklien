@@ -1,6 +1,9 @@
 {
-    "format_version": 0,
-    "name": "Google Title Logo Changer",
+  "format_version": 0,
+  "name": "Google Title Logo Changer",
+  "files": "script.js",
+  "rules": {
     "url": "^.*google\\.com.*$",
-    "js": "script.js"
+    "inject": "script.js"
+  }
 }

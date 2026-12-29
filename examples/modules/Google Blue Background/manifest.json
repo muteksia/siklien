@@ -1,6 +1,9 @@
 {
-    "format_version": 0,
-    "name": "Google Blue Background",
+  "format_version": 0,
+  "name": "Google Blue Background",
+  "files": "style.css",
+  "rules": {
     "url": "^.*google\\.com.*$",
-    "css": "style.css"
+    "inject": "style.css"
+  }
 }

@@ -36,10 +36,16 @@ describe("module_utils", () => {
     expect(areStringArraysEqual(["a", "b"], ["a", "b"])).toBe(true);
     expect(areStringArraysEqual(["a"], ["a", "b"])).toBe(false);
 
-    const base = { url: ["^https://a\\.com"], css: ["body{}"], html: [], js: [] };
+    const base = {
+      files: [{ path: "style.css", content: "body{}" }],
+      rules: [{ url: ["^https://a\\.com"], inject: ["style.css"] }],
+    };
     expect(areBundlesEqual(undefined, base)).toBe(false);
     expect(areBundlesEqual(base, { ...base })).toBe(true);
-    expect(areBundlesEqual(base, { ...base, css: ["body{color:red}"] })).toBe(false);
+    expect(areBundlesEqual(base, {
+      files: [{ path: "style.css", content: "body{color:red}" }],
+      rules: [{ url: ["^https://a\\.com"], inject: ["style.css"] }],
+    })).toBe(false);
   });
 
   it("rejects empty or parent-traversal paths in resolveFileHandle", async () => {
@@ -54,7 +60,11 @@ describe("module_utils", () => {
       "manifest.json": JSON.stringify({
         format_version: 0,
         name: "Test",
-        url: "^https://example\\.com",
+        files: "style.css",
+        rules: {
+          url: "^https://example\\.com",
+          inject: "style.css",
+        },
       }),
     });
     expect((await readManifest(valid)).name).toBe("Test");
@@ -62,10 +72,15 @@ describe("module_utils", () => {
     const missingUrl = createMockDir({
       "manifest.json": JSON.stringify({ format_version: 0, name: "Test" }),
     });
-    await expect(readManifest(missingUrl)).rejects.toThrow("'url'");
+    await expect(readManifest(missingUrl)).rejects.toThrow("'files'");
 
     const emptyName = createMockDir({
-      "manifest.json": JSON.stringify({ format_version: 0, name: "   ", url: ".*" }),
+      "manifest.json": JSON.stringify({
+        format_version: 0,
+        name: "   ",
+        files: "style.css",
+        rules: { url: ".*", inject: "style.css" },
+      }),
     });
     await expect(readManifest(emptyName)).rejects.toThrow("'name'");
   });

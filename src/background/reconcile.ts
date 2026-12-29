@@ -6,6 +6,7 @@ import {
 import type ModuleBundle from "../lib/module_bundle";
 import type ModuleMeta from "../lib/module_meta";
 import { areStringArraysEqual } from "../lib/module_utils";
+import type { ModuleFile } from "../lib/module_bundle";
 import { getBundles, getSavedModules } from "../lib/storage";
 import { matchesUrl } from "../lib/url_matcher";
 import {
@@ -90,10 +91,43 @@ export async function reconcileTab(
   orderedBottomToTop: ModuleMeta[],
   bundlesById: Map<string, ModuleBundle>,
 ) {
-  const desiredList: Array<{ id: string; meta: ModuleMeta; bundle: ModuleBundle }> = [];
+  const getMatchedPaths = (bundle: ModuleBundle): string[] => {
+    const paths: string[] = [];
+    const seen = new Set<string>();
+    for (const rule of bundle.rules) {
+      if (!matchesUrl(tabUrl, rule.url)) continue;
+      for (const path of rule.inject) {
+        if (!seen.has(path)) {
+          seen.add(path);
+          paths.push(path);
+        }
+      }
+    }
+    return paths;
+  };
+
+  const getMatchedFiles = (bundle: ModuleBundle): ModuleFile[] => {
+    const byPath = new Map(bundle.files.map((file) => [file.path, file]));
+    return getMatchedPaths(bundle)
+      .map((path) => byPath.get(path))
+      .filter((file): file is ModuleFile => file !== undefined);
+  };
+
+  const getContents = (
+    item: { bundle: ModuleBundle },
+    extension: "css" | "html" | "js",
+  ) => getMatchedFiles(item.bundle)
+    .filter((file) => file.path.toLowerCase().endsWith(`.${extension}`))
+    .map((file) => file.content);
+
+  const desiredList: Array<{
+    id: string;
+    meta: ModuleMeta;
+    bundle: ModuleBundle;
+  }> = [];
   for (const meta of orderedBottomToTop) {
     const bundle = bundlesById.get(meta.id);
-    if (bundle && matchesUrl(tabUrl, bundle.url)) {
+    if (bundle && getMatchedPaths(bundle).length > 0) {
       desiredList.push({ id: meta.id, meta, bundle });
     }
   }
@@ -102,79 +136,95 @@ export async function reconcileTab(
   const prevState = await getAppliedTabState(tabId);
 
   // CSS layer
-  const prevCssIds = prevState.order.filter((id) =>
-    hasNonEmptyCss(prevState.modules[id]?.bundle.css ?? []),
-  );
+  const prevCssIds = prevState.order.filter((id) => {
+    const bundle = prevState.modules[id]?.bundle;
+    if (!bundle) return false;
+    return getMatchedPaths(bundle).length > 0 &&
+      hasNonEmptyCss(getContents({ bundle }, "css"));
+  });
   const desiredCssIds = desiredList
-    .filter((d) => hasNonEmptyCss(d.bundle.css))
+    .filter((d) => hasNonEmptyCss(getContents(d, "css")))
     .map((d) => d.id);
-  const cssPlan = planLayerUpdate(prevCssIds, desiredCssIds, (id) =>
-    areStringArraysEqual(
-      prevState.modules[id]?.bundle.css ?? [],
-      desiredById.get(id)!.bundle.css,
-    ),
-  );
+  const cssPlan = planLayerUpdate(prevCssIds, desiredCssIds, (id) => {
+    const prevBundle = prevState.modules[id]?.bundle;
+    if (!prevBundle) return false;
+    return areStringArraysEqual(
+      getContents({ bundle: prevBundle }, "css"),
+      getContents(desiredById.get(id)!, "css"),
+    );
+  });
 
   for (const id of [...cssPlan.toRemove, ...cssPlan.toClearBeforeApply]) {
-    const prevCss = prevState.modules[id]?.bundle.css;
-    if (prevCss) await removeCssList(tabId, prevCss);
+    const bundle = prevState.modules[id]?.bundle;
+    if (bundle) {
+      await removeCssList(tabId, getContents({ bundle }, "css"));
+    }
   }
   for (const id of cssPlan.toApply) {
-    await insertCssList(tabId, desiredById.get(id)!.bundle.css);
+    await insertCssList(tabId, getContents(desiredById.get(id)!, "css"));
   }
 
   // HTML layer
-  const prevHtmlIds = prevState.order.filter(
-    (id) => (prevState.modules[id]?.bundle.html.length ?? 0) > 0,
-  );
+  const prevHtmlIds = prevState.order.filter((id) => {
+    const bundle = prevState.modules[id]?.bundle;
+    if (!bundle) return false;
+    return getMatchedPaths(bundle).length > 0 &&
+      getContents({ bundle }, "html").length > 0;
+  });
   const desiredHtmlIds = desiredList
-    .filter((d) => d.bundle.html.length > 0)
+    .filter((d) => getContents(d, "html").length > 0)
     .map((d) => d.id);
-  const htmlPlan = planLayerUpdate(prevHtmlIds, desiredHtmlIds, (id) =>
-    areStringArraysEqual(
-      prevState.modules[id]?.bundle.html ?? [],
-      desiredById.get(id)!.bundle.html,
-    ),
-  );
+  const htmlPlan = planLayerUpdate(prevHtmlIds, desiredHtmlIds, (id) => {
+    const prevBundle = prevState.modules[id]?.bundle;
+    if (!prevBundle) return false;
+    return areStringArraysEqual(
+      getContents({ bundle: prevBundle }, "html"),
+      getContents(desiredById.get(id)!, "html"),
+    );
+  });
 
   await removeHtmlBlocks(tabId, [
     ...htmlPlan.toRemove,
     ...htmlPlan.toClearBeforeApply,
   ]);
   for (const id of htmlPlan.toApply) {
-    await applyHtmlList(tabId, id, desiredById.get(id)!.bundle.html);
+    await applyHtmlList(tabId, id, getContents(desiredById.get(id)!, "html"));
   }
 
   // JS layer
-  const prevJsIds = prevState.order.filter(
-    (id) => (prevState.modules[id]?.bundle.js.length ?? 0) > 0,
-  );
+  const prevJsIds = prevState.order.filter((id) => {
+    const bundle = prevState.modules[id]?.bundle;
+    if (!bundle) return false;
+    return getMatchedPaths(bundle).length > 0 &&
+      getContents({ bundle }, "js").length > 0;
+  });
   const desiredJsIds = desiredList
-    .filter((d) => d.bundle.js.length > 0)
+    .filter((d) => getContents(d, "js").length > 0)
     .map((d) => d.id);
-  const jsPlan = planLayerUpdate(prevJsIds, desiredJsIds, (id) =>
-    areStringArraysEqual(
-      prevState.modules[id]?.bundle.js ?? [],
-      desiredById.get(id)!.bundle.js,
-    ),
-  );
+  const jsPlan = planLayerUpdate(prevJsIds, desiredJsIds, (id) => {
+    const prevBundle = prevState.modules[id]?.bundle;
+    if (!prevBundle) return false;
+    return areStringArraysEqual(
+      getContents({ bundle: prevBundle }, "js"),
+      getContents(desiredById.get(id)!, "js"),
+    );
+  });
 
   await teardownJsModules(tabId, jsPlan.toRemove);
 
-  const appliedJsById = new Map<string, string[]>();
   const toApplyJsSet = new Set(jsPlan.toApply);
   for (const id of desiredJsIds) {
     const item = desiredById.get(id)!;
-    if (!toApplyJsSet.has(id)) {
-      appliedJsById.set(id, item.bundle.js);
-      continue;
-    }
+    if (!toApplyJsSet.has(id)) continue;
     try {
-      await executeJsList(tabId, id, item.bundle.js);
-      appliedJsById.set(id, item.bundle.js);
+      await executeJsList(
+        tabId,
+        id,
+        getContents(item, "js"),
+        item.bundle.files,
+      );
     } catch (err) {
       console.error(LOG, `${item.meta.name} failed:`, err);
-      appliedJsById.set(id, []);
     }
   }
 
@@ -183,12 +233,7 @@ export async function reconcileTab(
     modules: Object.fromEntries(
       desiredList.map((d) => [
         d.id,
-        {
-          bundle: {
-            ...d.bundle,
-            js: appliedJsById.get(d.id) ?? [],
-          },
-        },
+        { bundle: d.bundle },
       ]),
     ),
   };

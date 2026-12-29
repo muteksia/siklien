@@ -19,15 +19,19 @@ Place a `manifest.json` file at the root of your client-side module folder:
 {
   "format_version": 0,
   "name": "Example Module",
-  "url": "^https://example\\.com/.*$",
-  "css": "styles/main.css",
-  "html": "overlay.html",
-  "js": "main.js"
+  "files": ["styles/main.css", "overlay.html", "main.js"],
+  "rules": {
+    "url": "^https://example\\.com/.*$",
+    "inject": ["styles/main.css", "overlay.html", "main.js"]
+  }
 }
 ```
 
-- `url`, `css`, `html`, and `js` accept either a single string or an array of strings.
-- JavaScript modules run in Chrome's `USER_SCRIPT` world inside an async IIFE with `onCleanup(fn)` and `signal` (`AbortSignal`) available in scope for clean teardown when deactivated or hot-swapped.
+- `files` lists every readable file once.
+- `rules` optionally accepts one rule or an array of rules.
+- `inject` accepts a file path or an array of file paths; array order controls injection order.
+- All injected CSS, HTML, and JavaScript files are available to JavaScript through `moduleReadFile(path)`.
+- JavaScript modules run in Chrome's `USER_SCRIPT` world inside an async IIFE with `onCleanup(fn)`, `signal` (`AbortSignal`), and `moduleReadFile(path)` available in scope for clean teardown when deactivated or hot-swapped.
 
 ## Development & Build
 

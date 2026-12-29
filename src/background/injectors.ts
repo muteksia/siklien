@@ -1,3 +1,5 @@
+import type { ModuleFile } from "../lib/module_bundle";
+
 const LOG = "[SiKlien]";
 
 /**
@@ -151,8 +153,13 @@ function buildTeardownScript(moduleIds: string[]): string {
   })();`;
 }
 
-function buildWrappedJs(moduleId: string, code: string): string {
+function buildWrappedJs(
+  moduleId: string,
+  code: string,
+  files: ModuleFile[],
+): string {
   const idLiteral = JSON.stringify(moduleId);
+  const filesLiteral = JSON.stringify(files);
   return `(async function () {
     const root = (globalThis.__siklien ??= {
       cleanups: new Map(),
@@ -173,6 +180,15 @@ function buildWrappedJs(moduleId: string, code: string): string {
       if (typeof fn === "function") list.add(fn);
     };
     const signal = controller.signal;
+    const moduleFiles = ${filesLiteral};
+    const moduleReadFile = (path) => {
+      if (typeof path !== "string") {
+        throw new TypeError("moduleReadFile() expects a file path string.");
+      }
+      const file = moduleFiles.find((item) => item.path === path);
+      if (!file) throw new Error("Module file not found: " + path);
+      return file.content;
+    };
     ${code}
   })();`;
 }
@@ -193,6 +209,7 @@ export async function executeJsList(
   tabId: number,
   moduleId: string,
   jsList: string[],
+  files: ModuleFile[],
 ) {
   if (jsList.length === 0) return;
   if (!chrome.userScripts?.execute) {
@@ -206,7 +223,7 @@ export async function executeJsList(
   for (const code of jsList) {
     await chrome.userScripts.execute({
       target: { tabId },
-      js: [{ code: buildWrappedJs(moduleId, code) }],
+      js: [{ code: buildWrappedJs(moduleId, code, files) }],
     });
   }
 }
