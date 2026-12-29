@@ -1,5 +1,7 @@
 # SiKlien
 
+> This project is still under development.
+
 A Chrome Manifest V3 extension for running local **Client-Side Modules** (CSS, HTML, and JavaScript) on matching web pages, featuring seamless no-reload **Hot Swap** dev tools and top-wins module priority ordering.
 
 ## Architecture
