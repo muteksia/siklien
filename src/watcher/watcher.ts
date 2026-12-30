@@ -80,18 +80,21 @@ async function syncWatchers(): Promise<void> {
     getSavedModules(),
   ]);
 
-  if (!developerMode) {
+  const activeModules = saved.filter((module) =>
+    module.active && selectedIds.includes(module.id),
+  );
+
+  if (!developerMode || activeModules.length === 0) {
     stopAllHotSwaps();
     runningIds.clear();
     statusByModuleId.clear();
     await setHotSwapActiveModuleIds([]);
     await setHotSwapModuleIds([]);
     updateWatcherStatus();
+    window.close();
     return;
   }
 
-  const selected = new Set(selectedIds);
-  const activeModules = saved.filter((module) => module.active && selected.has(module.id));
   const activeIds = new Set(activeModules.map((module) => module.id));
 
   for (const id of Array.from(statusByModuleId.keys())) {
@@ -186,6 +189,10 @@ async function disableOnClose() {
     setHotSwapActiveModuleIds([]),
   ]);
 }
+
+window.addEventListener("storage", () => {
+  void syncWatchers();
+});
 
 window.addEventListener("pagehide", () => {
   void disableOnClose();

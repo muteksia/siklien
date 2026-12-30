@@ -33,6 +33,7 @@ chrome.tabs.onCreated.addListener((tab) => {
   const watcherUrl = chrome.runtime.getURL("watcher.html");
   if (tab.id !== undefined && (tab.url === watcherUrl || tab.pendingUrl === watcherUrl)) {
     watcherTabIds.add(tab.id);
+    void queueEnsureWatcherPage();
   }
 });
 
@@ -41,7 +42,10 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
   if (tab.url === watcherUrl && tab.pinned === false) {
     await chrome.tabs.update(tabId, { pinned: true });
   }
-  if (tab.url === watcherUrl) watcherTabIds.add(tabId);
+  if (tab.url === watcherUrl) {
+    watcherTabIds.add(tabId);
+    void queueEnsureWatcherPage();
+  }
   else if (changeInfo.url) watcherTabIds.delete(tabId);
 });
 
@@ -54,8 +58,6 @@ function queueEnsureWatcherPage(): Promise<void> {
 
 async function ensureWatcherPageIfNeeded(): Promise<void> {
   const developerMode = await getDeveloperMode();
-  if (!developerMode) return;
-
   const [selectedIds, modules] = await Promise.all([
     getHotSwapModuleIds(),
     getSavedModules(),
@@ -65,7 +67,7 @@ async function ensureWatcherPageIfNeeded(): Promise<void> {
     (module) => module.active && selected.has(module.id),
   );
   const watcherUrl = chrome.runtime.getURL("watcher.html");
-  if (!hasEligibleHotSwap) {
+  if (!developerMode || !hasEligibleHotSwap) {
     const watcherTabs = await chrome.tabs.query({ url: watcherUrl });
     await Promise.all(
       watcherTabs.map((tab) =>
@@ -235,9 +237,14 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   void withTabLock(tabId, () => clearAppliedTabState(tabId));
 
   if (watcherTabIds.delete(tabId)) {
-    void Promise.all([
-      setHotSwapModuleIds([]),
-      setHotSwapActiveModuleIds([]),
-    ]);
+    const watcherUrl = chrome.runtime.getURL("watcher.html");
+    void chrome.tabs.query({ url: watcherUrl }).then((remainingTabs) => {
+      if (remainingTabs.length === 0) {
+        void Promise.all([
+          setHotSwapModuleIds([]),
+          setHotSwapActiveModuleIds([]),
+        ]);
+      }
+    });
   }
 });
