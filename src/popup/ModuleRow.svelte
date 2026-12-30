@@ -170,7 +170,7 @@
     <button
       type="button"
       disabled={hotSwapPending}
-      class="flex h-6 w-6 shrink-0 items-center justify-center rounded border transition-colors disabled:cursor-wait disabled:opacity-60 {hotSwapPending
+      class="flex h-6 w-6 shrink-0 items-center justify-center rounded border transition-colors hover:cursor-pointer disabled:cursor-wait disabled:opacity-60 {hotSwapPending
         ? 'border-warn/50 bg-warn-soft text-warn'
         : hotSwapActive
         ? 'border-accent/50 bg-accent-soft text-accent hover:border-accent'
