@@ -399,8 +399,8 @@
   <footer class="flex items-center justify-between gap-2 px-4 py-3">
     <p class="min-w-0 truncate text-[11px] text-muted">
       {modules.length} modules ·
-      <span class="text-good">{activeCount} active</span> ·
-      <span class="text-accent">Watching {hotSwapActiveModuleIds.size} active modules</span>
+      <span class="text-good">{activeCount} active</span>{#if developerMode} ·
+      <span class="text-accent">{hotSwapActiveModuleIds.size} watching</span>{/if}
     </p>
     <div class="flex flex-row gap-2">
       <button

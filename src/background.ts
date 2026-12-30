@@ -64,12 +64,29 @@ async function ensureWatcherPageIfNeeded(): Promise<void> {
   const hasEligibleHotSwap = modules.some(
     (module) => module.active && selected.has(module.id),
   );
-  if (!hasEligibleHotSwap) return;
-
   const watcherUrl = chrome.runtime.getURL("watcher.html");
+  if (!hasEligibleHotSwap) {
+    const watcherTabs = await chrome.tabs.query({ url: watcherUrl });
+    await Promise.all(
+      watcherTabs.map((tab) =>
+        tab.id === undefined ? Promise.resolve() : chrome.tabs.remove(tab.id),
+      ),
+    );
+    await setHotSwapActiveModuleIds([]);
+    return;
+  }
+
   const watcherTabs = await chrome.tabs.query({ url: watcherUrl });
   if (watcherTabs.length > 0) {
-    await chrome.tabs.update(watcherTabs[0].id as number, { pinned: true, active: true });
+    const primary = watcherTabs.find((tab) => tab.id !== undefined);
+    if (primary?.id !== undefined) {
+      await chrome.tabs.update(primary.id, { pinned: true, active: true });
+      await Promise.all(
+        watcherTabs
+          .filter((tab) => tab.id !== undefined && tab.id !== primary.id)
+          .map((tab) => chrome.tabs.remove(tab.id as number)),
+      );
+    }
     return;
   }
 

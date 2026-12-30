@@ -225,6 +225,34 @@
           </div>
         </header>
 
+        <section class="space-y-3 border-t border-line pt-5" aria-labelledby="hot-swap-info-heading">
+          <div class="space-y-1">
+            <h3 id="hot-swap-info-heading" class="text-base font-semibold">Hot Swap</h3>
+            <p class="text-sm text-muted">
+              Apply changes from a module folder without reloading the page.
+            </p>
+          </div>
+
+          <dl class="space-y-3 text-sm">
+            <div class="flex flex-col gap-1 sm:flex-row sm:gap-3">
+              <dt class="w-28 shrink-0 font-medium">Where</dt>
+              <dd class="text-muted">Open the SiKlien popup. Hot Swap appears beside each active module.</dd>
+            </div>
+            <div class="flex flex-col gap-1 sm:flex-row sm:gap-3">
+              <dt class="w-28 shrink-0 font-medium">How to use</dt>
+              <dd class="text-muted">Enable Developer Mode, activate the module, then select its Hot Swap icon. The popup footer shows how many modules are watching.</dd>
+            </div>
+            <div class="flex flex-col gap-1 sm:flex-row sm:gap-3">
+              <dt class="w-28 shrink-0 font-medium">Rules</dt>
+              <dd class="text-muted">Inactive modules cannot be watched. Folder read permission is required, and only a running watcher is counted as active.</dd>
+            </div>
+            <div class="flex flex-col gap-1 sm:flex-row sm:gap-3">
+              <dt class="w-28 shrink-0 font-medium">Watcher tab</dt>
+              <dd class="text-muted">A separate pinned tab opens while Hot Swap is active. Keep it open; closing it stops and disables every Hot Swap watcher.</dd>
+            </div>
+          </dl>
+        </section>
+
     </div>
     {/if}
   </div>
