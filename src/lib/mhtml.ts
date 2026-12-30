@@ -59,13 +59,3 @@ export async function captureMhtml(tabId: number): Promise<string> {
     await detach(tabId);
   }
 }
-
-export function downloadMhtml(data: string, filename: string): void {
-  const url = URL.createObjectURL(
-    new Blob([data], { type: "multipart/related" }),
-  );
-
-  chrome.downloads.download({ url, filename, saveAs: false });
-
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
-}

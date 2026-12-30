@@ -41,6 +41,19 @@
   let themePreference = $state<ThemePreference>("system");
   let developerMode = $state(false);
   let hotSwapModuleIds = $state<Set<string>>(new Set());
+  let snapshotShortcut = $state("");
+  let snapshotCommandName = $state("Capture snapshot as MHTML");
+
+  async function syncSnapshotCommand() {
+    const commands = await chrome.commands.getAll();
+    const snapshotCommand = commands.find(
+      (command) => command.name === "capture_snapshot",
+    );
+
+    snapshotCommandName =
+      snapshotCommand?.description || "Capture snapshot as MHTML";
+    snapshotShortcut = snapshotCommand?.shortcut || "Not set";
+  }
 
   function selectTab(tab: "general" | "developer") {
     activeTab = tab;
@@ -260,6 +273,7 @@
   }
 
   onMount(() => {
+    void syncSnapshotCommand();
     void initializeTheme().then((preference) => {
       themePreference = preference;
     });
@@ -301,10 +315,12 @@
     };
 
     chrome.storage.onChanged.addListener(onStorageChanged);
+    window.addEventListener("focus", syncSnapshotCommand);
     window.addEventListener("pagehide", stopAllHotSwaps);
 
     return () => {
       chrome.storage.onChanged.removeListener(onStorageChanged);
+      window.removeEventListener("focus", syncSnapshotCommand);
       window.removeEventListener("pagehide", stopAllHotSwaps);
       stopAllHotSwaps();
     };
@@ -425,11 +441,24 @@
       hidden={activeTab !== "developer"}
       class="space-y-6 pt-6"
     >
-        <header class="space-y-1">
+        <header class="space-y-3">
           <h2 class="text-lg font-semibold">Developer tools</h2>
           <p class="text-sm text-muted">
             Tools for developing local client-side modules.
           </p>
+          <div class="flex items-center justify-between gap-3 rounded-md border border-line px-3 py-2.5">
+            <div>
+              <p class="text-sm font-medium">{snapshotCommandName}</p>
+              <p class="text-xs text-muted">Shortcut: {snapshotShortcut}</p>
+            </div>
+            <button
+              type="button"
+              class="h-8 shrink-0 cursor-pointer rounded-md border border-line bg-surface px-3 text-xs font-medium transition-colors hover:bg-surface-raised"
+              onclick={() => chrome.tabs.create({ url: "chrome://extensions/shortcuts" })}
+            >
+              Change shortcut
+            </button>
+          </div>
         </header>
 
         <section class="space-y-5" aria-labelledby="hot-swap-heading">

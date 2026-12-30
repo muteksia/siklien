@@ -15,6 +15,15 @@ export default defineManifest({
     default_title: "SiKlien",
   },
   options_page: "options.html",
+  commands: {
+    capture_snapshot: {
+      suggested_key: {
+        default: "Alt+S",
+        mac: "Alt+S",
+      },
+      description: "Capture snapshot as MHTML",
+    },
+  },
   permissions: [
     "storage",
     "scripting",
