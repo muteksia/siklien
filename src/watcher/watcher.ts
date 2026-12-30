@@ -45,6 +45,8 @@ app.innerHTML = `
 
 const runningIds = new Set<string>();
 const statusByModuleId = new Map<string, { name: string; status: string }>();
+let isWatcherOwner = false;
+let releaseWatcherLock: (() => void) | undefined;
 
 function updateWatcherStatus(): void {
   const message = document.getElementById("watcher-message");
@@ -74,6 +76,8 @@ function updateWatcherStatus(): void {
 }
 
 async function syncWatchers(): Promise<void> {
+  if (!isWatcherOwner) return;
+
   const [developerMode, selectedIds, saved] = await Promise.all([
     getDeveloperMode(),
     getHotSwapModuleIds(),
@@ -169,7 +173,36 @@ async function syncWatchers(): Promise<void> {
   updateWatcherStatus();
 }
 
-void syncWatchers();
+async function acquireWatcherLock(): Promise<void> {
+  if (!("locks" in navigator)) {
+    window.close();
+    return;
+  }
+
+  await navigator.locks.request(
+    "siklien-hot-swap-watcher",
+    { ifAvailable: true },
+    async (lock) => {
+      if (!lock) {
+        window.close();
+        return;
+      }
+
+      isWatcherOwner = true;
+      await syncWatchers();
+
+      await new Promise<void>((resolve) => {
+        releaseWatcherLock = resolve;
+      });
+
+      releaseWatcherLock = undefined;
+      isWatcherOwner = false;
+      stopAllHotSwaps();
+    },
+  );
+}
+
+void acquireWatcherLock();
 
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== "local") return;
@@ -195,5 +228,9 @@ window.addEventListener("storage", () => {
 });
 
 window.addEventListener("pagehide", () => {
-  void disableOnClose();
+  if (isWatcherOwner) {
+    void disableOnClose();
+  }
+  releaseWatcherLock?.();
+  releaseWatcherLock = undefined;
 });
