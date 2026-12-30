@@ -1,4 +1,5 @@
 import type ModuleManifest from "./module_manifest";
+import type ModuleBundle from "./module_bundle";
 import {
   areBundlesEqual,
   buildBundleFromManifest,
@@ -18,6 +19,9 @@ export type HotSwapStatus =
 export interface HotSwapCallbacks {
   onStatus?: (status: HotSwapStatus, message?: string) => void;
   onApplied?: (timestamp: number) => void;
+  isModuleActive?: (id: string) => Promise<boolean>;
+  getStoredBundle?: (id: string) => Promise<ModuleBundle | undefined>;
+  setStoredBundle?: (id: string, bundle: ModuleBundle) => Promise<void>;
 }
 
 interface HotSwapEntry {
@@ -58,7 +62,7 @@ async function computeSignature(
   return { signature: entries.join("|"), manifest };
 }
 
-async function isModuleActive(id: string): Promise<boolean> {
+async function isSavedModuleActive(id: string): Promise<boolean> {
   const saved = await getSavedModules();
   return saved.some((module) => module.id === id && module.active);
 }
@@ -96,7 +100,10 @@ export function startHotSwap(
     if (entry.stopped || hotSwaps.get(id) !== entry) return;
 
     try {
-      if (!(await isModuleActive(id))) {
+      const active = callbacks?.isModuleActive
+        ? await callbacks.isModuleActive(id)
+        : await isSavedModuleActive(id);
+      if (!active) {
         stopHotSwap(id);
         callbacks?.onStatus?.("stopped");
         return;
@@ -109,11 +116,17 @@ export function startHotSwap(
         const bundle = await buildBundleFromManifest(dir, manifest);
         if (entry.stopped || hotSwaps.get(id) !== entry) return;
 
-        const stored = await getBundle(id);
+        const stored = callbacks?.getStoredBundle
+          ? await callbacks.getStoredBundle(id)
+          : await getBundle(id);
         if (entry.stopped || hotSwaps.get(id) !== entry) return;
 
         if (!areBundlesEqual(stored, bundle)) {
-          await setBundle(id, bundle);
+          if (callbacks?.setStoredBundle) {
+            await callbacks.setStoredBundle(id, bundle);
+          } else {
+            await setBundle(id, bundle);
+          }
           callbacks?.onApplied?.(Date.now());
         }
 
@@ -137,7 +150,11 @@ export function startHotSwap(
             const bundle = await buildBundleFromManifest(dir, latest.manifest);
             if (entry.stopped || hotSwaps.get(id) !== entry) return;
 
-            await setBundle(id, bundle);
+            if (callbacks?.setStoredBundle) {
+              await callbacks.setStoredBundle(id, bundle);
+            } else {
+              await setBundle(id, bundle);
+            }
             lastSignature = latest.signature;
             entry.pendingSignature = undefined;
             callbacks?.onStatus?.("active");

@@ -6,8 +6,10 @@ import { clearAppliedTabState } from "./lib/applied_store";
 import { captureMhtml } from "./lib/mhtml";
 import {
   getDeveloperMode,
+  getBundle,
   getHotSwapModuleIds,
   getSavedModules,
+  setBundle,
   setHotSwapActiveModuleIds,
   setHotSwapModuleIds,
   STORAGE_KEYS,
@@ -16,15 +18,40 @@ import { isInjectableUrl } from "./lib/url_matcher";
 
 const LOG = "[SiKlien]";
 const tabQueues = new Map<number, Promise<void>>();
-const watcherTabIds = new Set<number>();
-let ensureWatcherPromise = Promise.resolve();
+const OFFSCREEN_URL = "offscreen.html";
+let ensureOffscreenPromise = Promise.resolve();
 
-async function trackExistingWatcherTabs(): Promise<void> {
-  const watcherUrl = chrome.runtime.getURL("watcher.html");
-  const tabs = await chrome.tabs.query({ url: watcherUrl });
-  for (const tab of tabs) {
-    if (tab.id !== undefined) watcherTabIds.add(tab.id);
+async function hasOffscreenDocument(): Promise<boolean> {
+  if (typeof chrome.offscreen.hasDocument === "function") {
+    return chrome.offscreen.hasDocument();
   }
+
+  if (typeof chrome.runtime.getContexts !== "function") return false;
+
+  const contexts = await chrome.runtime.getContexts({
+    contextTypes: [chrome.runtime.ContextType.OFFSCREEN_DOCUMENT],
+  });
+  return contexts.length > 0;
+}
+
+async function ensureOffscreenDocument(): Promise<void> {
+  if (await hasOffscreenDocument()) return;
+  await chrome.offscreen.createDocument({
+    url: OFFSCREEN_URL,
+    reasons: [chrome.offscreen.Reason.WORKERS],
+    justification: "Run the local Hot Swap file watchers in a persistent DOM context.",
+  });
+}
+
+async function closeOffscreenDocument(): Promise<void> {
+  if (await hasOffscreenDocument()) {
+    await chrome.offscreen.closeDocument();
+  }
+}
+
+async function sendOffscreenMessage(message: object): Promise<void> {
+  await ensureOffscreenDocument();
+  await chrome.runtime.sendMessage(message);
 }
 
 async function resetHotSwapAtStartup(): Promise<void> {
@@ -33,17 +60,10 @@ async function resetHotSwapAtStartup(): Promise<void> {
     setHotSwapActiveModuleIds([]),
   ]);
 
-  const watcherUrl = chrome.runtime.getURL("watcher.html");
-  const watcherTabs = await chrome.tabs.query({ url: watcherUrl });
-  await Promise.all(
-    watcherTabs.map((tab) =>
-      tab.id === undefined ? Promise.resolve() : chrome.tabs.remove(tab.id),
-    ),
-  );
+  await closeOffscreenDocument();
 }
 
 void resetHotSwapAtStartup();
-void trackExistingWatcherTabs();
 
 chrome.runtime.onStartup.addListener(() => {
   void resetHotSwapAtStartup();
@@ -59,34 +79,14 @@ chrome.runtime.onInstalled.addListener((details) => {
   }
 });
 
-chrome.tabs.onCreated.addListener((tab) => {
-  const watcherUrl = chrome.runtime.getURL("watcher.html");
-  if (tab.id !== undefined && (tab.url === watcherUrl || tab.pendingUrl === watcherUrl)) {
-    watcherTabIds.add(tab.id);
-    void queueEnsureWatcherPage();
-  }
-});
-
-chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
-  const watcherUrl = chrome.runtime.getURL("watcher.html");
-  if (tab.url === watcherUrl && tab.pinned === false) {
-    await chrome.tabs.update(tabId, { pinned: true });
-  }
-  if (tab.url === watcherUrl) {
-    watcherTabIds.add(tabId);
-    void queueEnsureWatcherPage();
-  }
-  else if (changeInfo.url) watcherTabIds.delete(tabId);
-});
-
-function queueEnsureWatcherPage(): Promise<void> {
-  ensureWatcherPromise = ensureWatcherPromise
+function queueEnsureOffscreen(): Promise<void> {
+  ensureOffscreenPromise = ensureOffscreenPromise
     .catch(() => {})
-    .then(ensureWatcherPageIfNeeded);
-  return ensureWatcherPromise;
+    .then(syncOffscreenIfNeeded);
+  return ensureOffscreenPromise;
 }
 
-async function ensureWatcherPageIfNeeded(): Promise<void> {
+async function syncOffscreenIfNeeded(): Promise<void> {
   const developerMode = await getDeveloperMode();
   const [selectedIds, modules] = await Promise.all([
     getHotSwapModuleIds(),
@@ -96,34 +96,46 @@ async function ensureWatcherPageIfNeeded(): Promise<void> {
   const hasEligibleHotSwap = modules.some(
     (module) => module.active && selected.has(module.id),
   );
-  const watcherUrl = chrome.runtime.getURL("watcher.html");
   if (!developerMode || !hasEligibleHotSwap) {
-    const watcherTabs = await chrome.tabs.query({ url: watcherUrl });
-    await Promise.all(
-      watcherTabs.map((tab) =>
-        tab.id === undefined ? Promise.resolve() : chrome.tabs.remove(tab.id),
-      ),
-    );
+    await closeOffscreenDocument();
     await setHotSwapActiveModuleIds([]);
     return;
   }
 
-  const watcherTabs = await chrome.tabs.query({ url: watcherUrl });
-  if (watcherTabs.length > 0) {
-    const primary = watcherTabs.find((tab) => tab.id !== undefined);
-    if (primary?.id !== undefined) {
-      await chrome.tabs.update(primary.id, { pinned: true, active: true });
-      await Promise.all(
-        watcherTabs
-          .filter((tab) => tab.id !== undefined && tab.id !== primary.id)
-          .map((tab) => chrome.tabs.remove(tab.id as number)),
-      );
-    }
-    return;
+  await sendOffscreenMessage({
+    type: "siklien-hot-swap-sync",
+    payload: {
+      developerMode,
+      selectedIds,
+      savedModules: modules,
+    },
+  });
+}
+
+chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (message?.type === "siklien-hot-swap-state") {
+    void (async () => {
+      await setHotSwapActiveModuleIds(message.runningIds ?? []);
+      if (message.disableSelections === true) {
+        await setHotSwapModuleIds([]);
+      }
+      sendResponse({ ok: true });
+    })();
+    return true;
   }
 
-  await chrome.tabs.create({ url: watcherUrl, pinned: true, active: true });
-}
+  if (message?.type === "siklien-hot-swap-get-bundle") {
+    void getBundle(message.id).then((bundle) => sendResponse({ bundle }));
+    return true;
+  }
+
+  if (message?.type === "siklien-hot-swap-set-bundle") {
+    void setBundle(message.id, message.bundle).then(() => sendResponse({ ok: true }));
+    return true;
+  }
+
+  return false;
+});
 
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== "local") return;
@@ -134,7 +146,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
     STORAGE_KEYS.SAVED_MODULES,
   ].some((key) => changes[key]);
 
-  if (relevant) void queueEnsureWatcherPage();
+  if (relevant) void queueEnsureOffscreen();
 });
 
 function safeName(title: string): string {
@@ -265,16 +277,4 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   void withTabLock(tabId, () => clearAppliedTabState(tabId));
-
-  if (watcherTabIds.delete(tabId)) {
-    const watcherUrl = chrome.runtime.getURL("watcher.html");
-    void chrome.tabs.query({ url: watcherUrl }).then((remainingTabs) => {
-      if (remainingTabs.length === 0) {
-        void Promise.all([
-          setHotSwapModuleIds([]),
-          setHotSwapActiveModuleIds([]),
-        ]);
-      }
-    });
-  }
 });

@@ -247,8 +247,8 @@
               <dd class="text-muted">Inactive modules cannot be watched. Folder read permission is required, and only a running watcher is counted as active.</dd>
             </div>
             <div class="flex flex-col gap-1 sm:flex-row sm:gap-3">
-              <dt class="w-28 shrink-0 font-medium">Watcher tab</dt>
-              <dd class="text-muted">A separate pinned tab opens while Hot Swap is active. Keep it open; closing it stops and disables every Hot Swap watcher.</dd>
+              <dt class="w-28 shrink-0 font-medium">Runtime</dt>
+              <dd class="text-muted">Hot Swap runs in the background without an extra tab. It stops when Developer Mode or module watching is turned off.</dd>
             </div>
           </dl>
         </section>
