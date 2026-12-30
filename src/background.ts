@@ -16,40 +16,43 @@ import { isInjectableUrl } from "./lib/url_matcher";
 
 const LOG = "[SiKlien]";
 const tabQueues = new Map<number, Promise<void>>();
-const optionsTabIds = new Set<number>();
-let ensureOptionsPromise = Promise.resolve();
+const watcherTabIds = new Set<number>();
+let ensureWatcherPromise = Promise.resolve();
 
-async function trackExistingOptionsTabs(): Promise<void> {
-  const optionsUrl = chrome.runtime.getURL("options.html");
-  const tabs = await chrome.tabs.query({ url: optionsUrl });
+async function trackExistingWatcherTabs(): Promise<void> {
+  const watcherUrl = chrome.runtime.getURL("watcher.html");
+  const tabs = await chrome.tabs.query({ url: watcherUrl });
   for (const tab of tabs) {
-    if (tab.id !== undefined) optionsTabIds.add(tab.id);
+    if (tab.id !== undefined) watcherTabIds.add(tab.id);
   }
 }
 
-void trackExistingOptionsTabs();
+void trackExistingWatcherTabs();
 
 chrome.tabs.onCreated.addListener((tab) => {
-  const optionsUrl = chrome.runtime.getURL("options.html");
-  if (tab.id !== undefined && (tab.url === optionsUrl || tab.pendingUrl === optionsUrl)) {
-    optionsTabIds.add(tab.id);
+  const watcherUrl = chrome.runtime.getURL("watcher.html");
+  if (tab.id !== undefined && (tab.url === watcherUrl || tab.pendingUrl === watcherUrl)) {
+    watcherTabIds.add(tab.id);
   }
 });
 
-chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
-  const optionsUrl = chrome.runtime.getURL("options.html");
-  if (tab.url === optionsUrl) optionsTabIds.add(tabId);
-  else if (changeInfo.url) optionsTabIds.delete(tabId);
+chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
+  const watcherUrl = chrome.runtime.getURL("watcher.html");
+  if (tab.url === watcherUrl && tab.pinned === false) {
+    await chrome.tabs.update(tabId, { pinned: true });
+  }
+  if (tab.url === watcherUrl) watcherTabIds.add(tabId);
+  else if (changeInfo.url) watcherTabIds.delete(tabId);
 });
 
-function queueEnsureOptionsPage(): Promise<void> {
-  ensureOptionsPromise = ensureOptionsPromise
+function queueEnsureWatcherPage(): Promise<void> {
+  ensureWatcherPromise = ensureWatcherPromise
     .catch(() => {})
-    .then(ensureOptionsPageIfNeeded);
-  return ensureOptionsPromise;
+    .then(ensureWatcherPageIfNeeded);
+  return ensureWatcherPromise;
 }
 
-async function ensureOptionsPageIfNeeded(): Promise<void> {
+async function ensureWatcherPageIfNeeded(): Promise<void> {
   const developerMode = await getDeveloperMode();
   if (!developerMode) return;
 
@@ -63,11 +66,14 @@ async function ensureOptionsPageIfNeeded(): Promise<void> {
   );
   if (!hasEligibleHotSwap) return;
 
-  const optionsUrl = chrome.runtime.getURL("options.html");
-  const optionsTabs = await chrome.tabs.query({ url: optionsUrl });
-  if (optionsTabs.length > 0) return;
+  const watcherUrl = chrome.runtime.getURL("watcher.html");
+  const watcherTabs = await chrome.tabs.query({ url: watcherUrl });
+  if (watcherTabs.length > 0) {
+    await chrome.tabs.update(watcherTabs[0].id as number, { pinned: true, active: true });
+    return;
+  }
 
-  await chrome.tabs.create({ url: optionsUrl, pinned: true, active: true });
+  await chrome.tabs.create({ url: watcherUrl, pinned: true, active: true });
 }
 
 chrome.storage.onChanged.addListener((changes, area) => {
@@ -79,7 +85,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
     STORAGE_KEYS.SAVED_MODULES,
   ].some((key) => changes[key]);
 
-  if (relevant) void queueEnsureOptionsPage();
+  if (relevant) void queueEnsureWatcherPage();
 });
 
 function safeName(title: string): string {
@@ -211,7 +217,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
 chrome.tabs.onRemoved.addListener((tabId) => {
   void withTabLock(tabId, () => clearAppliedTabState(tabId));
 
-  if (optionsTabIds.delete(tabId)) {
+  if (watcherTabIds.delete(tabId)) {
     void Promise.all([
       setHotSwapModuleIds([]),
       setHotSwapActiveModuleIds([]),

@@ -33,6 +33,7 @@
   let developerMode = $state(false);
   let hotSwapModuleIds = $state<Set<string>>(new Set());
   let hotSwapActiveModuleIds = $state<Set<string>>(new Set());
+  let hotSwapPendingIds = $state<Set<string>>(new Set());
 
   let dragId = $state<string | null>(null);
   let dragStartY = $state(0);
@@ -151,12 +152,16 @@
   }
 
   async function toggleHotSwap(id: string) {
+    if (hotSwapPendingIds.has(id)) return;
     addError = "";
     const module = modules.find((item) => item.id === id);
     if (!developerMode || !module?.active) return;
 
     const next = new Set(hotSwapModuleIds);
     if (next.has(id)) {
+      const pendingNext = new Set(hotSwapPendingIds);
+      pendingNext.add(id);
+      hotSwapPendingIds = pendingNext;
       next.delete(id);
       hotSwapModuleIds = next;
       await setHotSwapModuleIds(Array.from(next));
@@ -164,11 +169,21 @@
       activeNext.delete(id);
       hotSwapActiveModuleIds = activeNext;
       await setHotSwapActiveModuleIds(Array.from(activeNext));
+      const pendingDone = new Set(hotSwapPendingIds);
+      pendingDone.delete(id);
+      hotSwapPendingIds = pendingDone;
       return;
     }
 
+    const enablePending = new Set(hotSwapPendingIds);
+    enablePending.add(id);
+    hotSwapPendingIds = enablePending;
+
     const dir = await getHandleWithReadPermission(id);
     if (!dir) {
+      const pendingDone = new Set(hotSwapPendingIds);
+      pendingDone.delete(id);
+      hotSwapPendingIds = pendingDone;
       addError = "Read permission is required to enable Hot Swap for this module.";
       return;
     }
@@ -176,6 +191,9 @@
     next.add(id);
     hotSwapModuleIds = next;
     await setHotSwapModuleIds(Array.from(next));
+    const pendingDone = new Set(hotSwapPendingIds);
+    pendingDone.delete(id);
+    hotSwapPendingIds = pendingDone;
   }
 
   function onDragStart(e: PointerEvent, id: string) {
@@ -367,6 +385,7 @@
           onRemove={removeModule}
           hotSwapVisible={developerMode && module.active}
           hotSwapActive={hotSwapActiveModuleIds.has(module.id)}
+          hotSwapPending={hotSwapPendingIds.has(module.id)}
           onHotSwapToggle={toggleHotSwap}
         />
       {:else}
@@ -380,7 +399,8 @@
   <footer class="flex items-center justify-between gap-2 px-4 py-3">
     <p class="min-w-0 truncate text-[11px] text-muted">
       {modules.length} modules ·
-      <span class="text-good">{activeCount} active</span>
+      <span class="text-good">{activeCount} active</span> ·
+      <span class="text-accent">Watching {hotSwapActiveModuleIds.size} active modules</span>
     </p>
     <div class="flex flex-row gap-2">
       <button

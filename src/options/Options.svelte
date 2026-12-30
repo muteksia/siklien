@@ -1,71 +1,21 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import {
-    getHandles,
-    queryReadPermission,
-    requestReadPermission,
-  } from "../lib/handle_store";
-  import type ModuleMeta from "../lib/module_meta";
-  import {
     getDeveloperMode,
-    getHotSwapModuleIds,
-    getSavedModules,
-    setHotSwapActiveModuleIds,
-    setHotSwapModuleIds,
     setDeveloperMode,
     STORAGE_KEYS,
   } from "../lib/storage";
-  import {
-    isHotSwapping,
-    startHotSwap,
-    stopAllHotSwaps,
-    stopHotSwap,
-    type HotSwapStatus,
-  } from "../lib/hot_swap";
   import {
     initializeTheme,
     saveThemePreference,
     type ThemePreference,
   } from "../lib/theme";
 
-  interface HotSwapModuleState {
-    meta: ModuleMeta;
-    status: HotSwapStatus;
-    error?: string;
-    lastAppliedAt?: number;
-  }
-
-  let isHotSwap = $state(false);
-  let moduleStates = $state<HotSwapModuleState[]>([]);
   let activeTab = $state<"general" | "developer">("general");
   let themePreference = $state<ThemePreference>("system");
   let developerMode = $state(false);
-  let hotSwapModuleIds = $state<Set<string>>(new Set());
-  let hotSwapOwner = $state(false);
-  let hotSwapRunningCount = $state(0);
-  let hotSwapRunningIds = new Set<string>();
-  let releaseHotSwapLock: (() => void) | undefined;
   let snapshotShortcut = $state("");
   let snapshotCommandName = $state("Capture snapshot as MHTML");
-
-  async function acquireHotSwapLock() {
-    if (!("locks" in navigator)) return;
-
-    await navigator.locks.request("siklien-hot-swap-owner", async () => {
-      hotSwapOwner = true;
-      isHotSwap = true;
-      await syncModulesFromStorage(false);
-      if (hotSwapModuleIds.size > 0) activeTab = "developer";
-
-      await new Promise<void>((resolve) => {
-        releaseHotSwapLock = resolve;
-      });
-
-      releaseHotSwapLock = undefined;
-      hotSwapOwner = false;
-      stopAllHotSwaps();
-    });
-  }
 
   async function syncSnapshotCommand() {
     const commands = await chrome.commands.getAll();
@@ -102,150 +52,7 @@
     developerMode = enabled;
     await setDeveloperMode(enabled);
 
-    if (!enabled) {
-      stop();
-      hotSwapRunningCount = 0;
-      if (activeTab === "developer") activeTab = "general";
-    } else if (hotSwapOwner) {
-      void syncModulesFromStorage(false);
-    }
-  }
-
-  function updateModuleState(
-    id: string,
-    patch: Partial<HotSwapModuleState>,
-  ) {
-    moduleStates = moduleStates.map((item) =>
-      item.meta.id === id ? { ...item, ...patch } : item,
-    );
-  }
-
-  function startModuleHotSwap(id: string, dir: FileSystemDirectoryHandle) {
-    startHotSwap(id, dir, {
-      onStatus: (status, message) => {
-        if (status === "active") {
-          hotSwapRunningIds.add(id);
-        } else {
-          hotSwapRunningIds.delete(id);
-        }
-        hotSwapRunningCount = hotSwapRunningIds.size;
-        void setHotSwapActiveModuleIds(Array.from(hotSwapRunningIds));
-        updateModuleState(id, {
-          status,
-          error:
-            status === "error" || status === "needs-permission"
-              ? message
-              : undefined,
-        });
-      },
-      onApplied: (timestamp) => {
-        updateModuleState(id, { lastAppliedAt: timestamp, error: undefined });
-      },
-    });
-  }
-
-  async function syncModulesFromStorage(requestPermissions: boolean) {
-    const saved = await getSavedModules();
-    const activeModules = saved.filter((m) => m.active);
-    const activeIds = new Set(activeModules.map((m) => m.id));
-    const prunedIds = Array.from(hotSwapModuleIds).filter((id) => activeIds.has(id));
-    if (prunedIds.length !== hotSwapModuleIds.size) {
-      hotSwapModuleIds = new Set(prunedIds);
-      void setHotSwapModuleIds(prunedIds);
-    }
-
-    for (const prev of moduleStates) {
-      if (!activeIds.has(prev.meta.id) && isHotSwapping(prev.meta.id)) {
-        stopHotSwap(prev.meta.id);
-      }
-    }
-
-    const handles = await getHandles(activeModules.map((m) => m.id));
-    const permissions = new Map<string, PermissionState>();
-
-    if (!requestPermissions) {
-      await Promise.all(
-        activeModules.map(async (m) => {
-          const dir = handles.get(m.id);
-          if (dir) permissions.set(m.id, await queryReadPermission(dir));
-        }),
-      );
-    }
-
-    const prevMap = new Map(moduleStates.map((s) => [s.meta.id, s]));
-    const nextStates: HotSwapModuleState[] = [];
-
-    for (const module of activeModules) {
-      const prev = prevMap.get(module.id);
-      const dir = handles.get(module.id);
-
-      if (!dir) {
-        if (isHotSwapping(module.id)) stopHotSwap(module.id);
-        nextStates.push({
-          meta: module,
-          status: "missing-handle",
-          error: "Folder handle not found. Re-add module in popup.",
-          lastAppliedAt: prev?.lastAppliedAt,
-        });
-        continue;
-      }
-
-      let perm = permissions.get(module.id) ?? (await queryReadPermission(dir));
-      if (perm !== "granted" && requestPermissions) {
-        if (await requestReadPermission(dir)) perm = "granted";
-      }
-
-      if (perm !== "granted") {
-        if (isHotSwapping(module.id)) stopHotSwap(module.id);
-        nextStates.push({
-          meta: module,
-          status: "needs-permission",
-          error: "Read permission required to hot-swap this folder.",
-          lastAppliedAt: prev?.lastAppliedAt,
-        });
-        continue;
-      }
-
-      if (developerMode && isHotSwap && hotSwapModuleIds.has(module.id)) {
-        if (!isHotSwapping(module.id)) {
-          startModuleHotSwap(module.id, dir);
-        }
-        nextStates.push({
-          meta: module,
-          status:
-            prev?.status === "error"
-              ? "error"
-              : prev?.status === "active"
-                ? "active"
-                : "stopped",
-          error: prev?.status === "error" ? prev.error : undefined,
-          lastAppliedAt: prev?.lastAppliedAt,
-        });
-      } else {
-        if (isHotSwapping(module.id)) stopHotSwap(module.id);
-        nextStates.push({
-          meta: module,
-          status: "stopped",
-          lastAppliedAt: prev?.lastAppliedAt,
-        });
-      }
-    }
-
-    moduleStates = nextStates;
-    hotSwapRunningCount = hotSwapRunningIds.size;
-  }
-
-  function stop() {
-    stopAllHotSwaps();
-    hotSwapRunningIds.clear();
-    hotSwapRunningCount = 0;
-    void setHotSwapActiveModuleIds([]);
-    isHotSwap = false;
-    moduleStates = moduleStates.map((item) =>
-      item.status === "missing-handle" || item.status === "needs-permission"
-        ? item
-        : { ...item, status: "stopped", error: undefined },
-    );
+    if (!enabled && activeTab === "developer") activeTab = "general";
   }
 
   onMount(() => {
@@ -256,13 +63,7 @@
     void getDeveloperMode().then((enabled) => {
       developerMode = enabled;
       if (!enabled && activeTab === "developer") activeTab = "general";
-      if (enabled && hotSwapOwner) void syncModulesFromStorage(false);
     });
-    void getHotSwapModuleIds().then((ids) => {
-      hotSwapModuleIds = new Set(ids);
-      if (hotSwapOwner) void syncModulesFromStorage(false);
-    });
-    void acquireHotSwapLock();
 
     const onStorageChanged = (
       changes: Record<string, chrome.storage.StorageChange>,
@@ -273,46 +74,19 @@
       if (changes[STORAGE_KEYS.DEVELOPER_MODE]) {
         const enabled = changes[STORAGE_KEYS.DEVELOPER_MODE].newValue === true;
         developerMode = enabled;
-        if (!enabled) {
-          stop();
-          hotSwapRunningCount = 0;
-          if (activeTab === "developer") activeTab = "general";
+        if (!enabled && activeTab === "developer") {
+          activeTab = "general";
         }
       }
 
-      if (changes[STORAGE_KEYS.HOT_SWAP_MODULE_IDS]) {
-        const ids = changes[STORAGE_KEYS.HOT_SWAP_MODULE_IDS].newValue;
-        hotSwapModuleIds = new Set(
-          Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [],
-        );
-        void syncModulesFromStorage(false);
-      }
-
-      if (changes[STORAGE_KEYS.SAVED_MODULES]) {
-        void syncModulesFromStorage(false);
-      }
     };
 
     chrome.storage.onChanged.addListener(onStorageChanged);
     window.addEventListener("focus", syncSnapshotCommand);
-    const onPageHide = () => {
-      stopAllHotSwaps();
-      hotSwapRunningIds.clear();
-      void setHotSwapModuleIds([]);
-      void setHotSwapActiveModuleIds([]);
-    };
-
-    window.addEventListener("pagehide", onPageHide);
 
     return () => {
       chrome.storage.onChanged.removeListener(onStorageChanged);
       window.removeEventListener("focus", syncSnapshotCommand);
-      window.removeEventListener("pagehide", onPageHide);
-      void setHotSwapModuleIds([]);
-      void setHotSwapActiveModuleIds([]);
-      releaseHotSwapLock?.();
-      releaseHotSwapLock = undefined;
-      stopAllHotSwaps();
     };
   });
 </script>
@@ -451,32 +225,6 @@
           </div>
         </header>
 
-        <section class="space-y-5" aria-labelledby="hot-swap-heading">
-          <div class="space-y-1">
-            <h3 id="hot-swap-heading" class="text-base font-semibold">Hot Swap</h3>
-            <p class="text-sm text-muted">
-              Enable Hot Swap for active modules from the popup.
-            </p>
-          </div>
-
-          {#if hotSwapRunningCount > 0}
-            <p class="border-l-2 border-warn bg-warn-soft px-3 py-2.5 text-sm text-ink">
-              Keep this Options tab open while Hot Swap is running. Closing it stops the watcher.
-            </p>
-          {:else if hotSwapOwner && hotSwapModuleIds.size > 0}
-            <p class="border-l-2 border-warn bg-warn-soft px-3 py-2.5 text-sm text-ink">
-              Selected modules need permission or are not ready yet.
-            </p>
-          {:else if !hotSwapOwner}
-            <p class="border-l-2 border-warn bg-warn-soft px-3 py-2.5 text-sm text-ink">
-              Another Options page currently owns the Hot Swap watcher.
-            </p>
-          {/if}
-
-          <p class="text-sm text-muted">
-            Watching <span class="font-medium text-ink">{hotSwapRunningCount}</span> active module{hotSwapRunningCount === 1 ? "" : "s"}.
-          </p>
-        </section>
     </div>
     {/if}
   </div>

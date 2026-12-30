@@ -1,0 +1,145 @@
+import "../global.css";
+import {
+  getHandles,
+  queryReadPermission,
+  requestReadPermission,
+} from "../lib/handle_store";
+import {
+  getDeveloperMode,
+  getHotSwapActiveModuleIds,
+  getHotSwapModuleIds,
+  getSavedModules,
+  setHotSwapActiveModuleIds,
+  setHotSwapModuleIds,
+  STORAGE_KEYS,
+} from "../lib/storage";
+import {
+  isHotSwapping,
+  startHotSwap,
+  stopAllHotSwaps,
+  stopHotSwap,
+} from "../lib/hot_swap";
+
+const app = document.getElementById("app");
+if (!app) throw new Error("Watcher root not found.");
+
+app.innerHTML = `
+  <main class="flex min-h-screen items-center justify-center bg-canvas px-6 text-ink">
+    <div class="max-w-lg space-y-4 text-center">
+      <div class="mx-auto flex h-12 w-12 items-center justify-center rounded-md border border-accent/40 bg-accent-soft text-accent">
+        <svg class="h-6 w-6 fill-none stroke-current stroke-2" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M20 11a8 8 0 1 1-2.34-5.66M20 4v7h-7" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </div>
+      <h1 class="text-xl font-semibold">Hot Swap Watcher</h1>
+      <p id="watcher-message" class="text-sm text-muted">
+        Keep this tab open while Hot Swap is active.
+      </p>
+      <p class="rounded-md border border-warn/40 bg-warn-soft px-4 py-3 text-sm text-ink">
+        Closing this tab will stop and disable every active Hot Swap.
+      </p>
+    </div>
+  </main>
+`;
+
+const runningIds = new Set<string>();
+
+async function syncWatchers(): Promise<void> {
+  const [developerMode, selectedIds, saved] = await Promise.all([
+    getDeveloperMode(),
+    getHotSwapModuleIds(),
+    getSavedModules(),
+  ]);
+
+  if (!developerMode) {
+    stopAllHotSwaps();
+    runningIds.clear();
+    await setHotSwapActiveModuleIds([]);
+    await setHotSwapModuleIds([]);
+    return;
+  }
+
+  const selected = new Set(selectedIds);
+  const activeModules = saved.filter((module) => module.active && selected.has(module.id));
+  const activeIds = new Set(activeModules.map((module) => module.id));
+
+  for (const id of Array.from(runningIds)) {
+    if (!activeIds.has(id)) {
+      stopHotSwap(id);
+      runningIds.delete(id);
+    }
+  }
+
+  for (const id of Array.from(new Set(selectedIds))) {
+    if (!activeIds.has(id)) {
+      stopHotSwap(id);
+      runningIds.delete(id);
+    }
+  }
+
+  const handles = await getHandles(activeModules.map((module) => module.id));
+
+  for (const module of activeModules) {
+    const dir = handles.get(module.id);
+    if (!dir) {
+      stopHotSwap(module.id);
+      runningIds.delete(module.id);
+      continue;
+    }
+
+    let permission = await queryReadPermission(dir);
+    if (permission !== "granted") {
+      permission = (await requestReadPermission(dir)) ? "granted" : "denied";
+    }
+
+    if (permission !== "granted") {
+      stopHotSwap(module.id);
+      runningIds.delete(module.id);
+      continue;
+    }
+
+    if (!isHotSwapping(module.id)) {
+      startHotSwap(module.id, dir, {
+        onStatus: (status) => {
+          if (status === "active") runningIds.add(module.id);
+          else runningIds.delete(module.id);
+          void setHotSwapActiveModuleIds(Array.from(runningIds));
+        },
+      });
+    }
+  }
+
+  await setHotSwapActiveModuleIds(Array.from(runningIds));
+
+  const message = document.getElementById("watcher-message");
+  if (message) {
+    message.textContent = runningIds.size > 0
+      ? `${runningIds.size} Hot Swap watcher${runningIds.size === 1 ? "" : "s"} active.`
+      : "Waiting for active modules and folder permissions.";
+  }
+}
+
+void syncWatchers();
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== "local") return;
+  if (
+    changes[STORAGE_KEYS.DEVELOPER_MODE] ||
+    changes[STORAGE_KEYS.HOT_SWAP_MODULE_IDS] ||
+    changes[STORAGE_KEYS.SAVED_MODULES]
+  ) {
+    void syncWatchers();
+  }
+});
+
+async function disableOnClose() {
+  stopAllHotSwaps();
+  await Promise.all([
+    setHotSwapModuleIds([]),
+    setHotSwapActiveModuleIds([]),
+  ]);
+}
+
+window.addEventListener("pagehide", () => {
+  void disableOnClose();
+});
