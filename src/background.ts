@@ -4,11 +4,83 @@ import {
 } from "./background/reconcile";
 import { clearAppliedTabState } from "./lib/applied_store";
 import { captureMhtml } from "./lib/mhtml";
-import { getDeveloperMode, STORAGE_KEYS } from "./lib/storage";
+import {
+  getDeveloperMode,
+  getHotSwapModuleIds,
+  getSavedModules,
+  setHotSwapActiveModuleIds,
+  setHotSwapModuleIds,
+  STORAGE_KEYS,
+} from "./lib/storage";
 import { isInjectableUrl } from "./lib/url_matcher";
 
 const LOG = "[SiKlien]";
 const tabQueues = new Map<number, Promise<void>>();
+const optionsTabIds = new Set<number>();
+let ensureOptionsPromise = Promise.resolve();
+
+async function trackExistingOptionsTabs(): Promise<void> {
+  const optionsUrl = chrome.runtime.getURL("options.html");
+  const tabs = await chrome.tabs.query({ url: optionsUrl });
+  for (const tab of tabs) {
+    if (tab.id !== undefined) optionsTabIds.add(tab.id);
+  }
+}
+
+void trackExistingOptionsTabs();
+
+chrome.tabs.onCreated.addListener((tab) => {
+  const optionsUrl = chrome.runtime.getURL("options.html");
+  if (tab.id !== undefined && (tab.url === optionsUrl || tab.pendingUrl === optionsUrl)) {
+    optionsTabIds.add(tab.id);
+  }
+});
+
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  const optionsUrl = chrome.runtime.getURL("options.html");
+  if (tab.url === optionsUrl) optionsTabIds.add(tabId);
+  else if (changeInfo.url) optionsTabIds.delete(tabId);
+});
+
+function queueEnsureOptionsPage(): Promise<void> {
+  ensureOptionsPromise = ensureOptionsPromise
+    .catch(() => {})
+    .then(ensureOptionsPageIfNeeded);
+  return ensureOptionsPromise;
+}
+
+async function ensureOptionsPageIfNeeded(): Promise<void> {
+  const developerMode = await getDeveloperMode();
+  if (!developerMode) return;
+
+  const [selectedIds, modules] = await Promise.all([
+    getHotSwapModuleIds(),
+    getSavedModules(),
+  ]);
+  const selected = new Set(selectedIds);
+  const hasEligibleHotSwap = modules.some(
+    (module) => module.active && selected.has(module.id),
+  );
+  if (!hasEligibleHotSwap) return;
+
+  const optionsUrl = chrome.runtime.getURL("options.html");
+  const optionsTabs = await chrome.tabs.query({ url: optionsUrl });
+  if (optionsTabs.length > 0) return;
+
+  await chrome.tabs.create({ url: optionsUrl, pinned: true, active: true });
+}
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== "local") return;
+
+  const relevant = [
+    STORAGE_KEYS.DEVELOPER_MODE,
+    STORAGE_KEYS.HOT_SWAP_MODULE_IDS,
+    STORAGE_KEYS.SAVED_MODULES,
+  ].some((key) => changes[key]);
+
+  if (relevant) void queueEnsureOptionsPage();
+});
 
 function safeName(title: string): string {
   const clean = title
@@ -138,4 +210,11 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   void withTabLock(tabId, () => clearAppliedTabState(tabId));
+
+  if (optionsTabIds.delete(tabId)) {
+    void Promise.all([
+      setHotSwapModuleIds([]),
+      setHotSwapActiveModuleIds([]),
+    ]);
+  }
 });

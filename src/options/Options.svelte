@@ -1,7 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import {
-    getHandle,
     getHandles,
     queryReadPermission,
     requestReadPermission,
@@ -11,6 +10,7 @@
     getDeveloperMode,
     getHotSwapModuleIds,
     getSavedModules,
+    setHotSwapActiveModuleIds,
     setHotSwapModuleIds,
     setDeveloperMode,
     STORAGE_KEYS,
@@ -41,8 +41,31 @@
   let themePreference = $state<ThemePreference>("system");
   let developerMode = $state(false);
   let hotSwapModuleIds = $state<Set<string>>(new Set());
+  let hotSwapOwner = $state(false);
+  let hotSwapRunningCount = $state(0);
+  let hotSwapRunningIds = new Set<string>();
+  let releaseHotSwapLock: (() => void) | undefined;
   let snapshotShortcut = $state("");
   let snapshotCommandName = $state("Capture snapshot as MHTML");
+
+  async function acquireHotSwapLock() {
+    if (!("locks" in navigator)) return;
+
+    await navigator.locks.request("siklien-hot-swap-owner", async () => {
+      hotSwapOwner = true;
+      isHotSwap = true;
+      await syncModulesFromStorage(false);
+      if (hotSwapModuleIds.size > 0) activeTab = "developer";
+
+      await new Promise<void>((resolve) => {
+        releaseHotSwapLock = resolve;
+      });
+
+      releaseHotSwapLock = undefined;
+      hotSwapOwner = false;
+      stopAllHotSwaps();
+    });
+  }
 
   async function syncSnapshotCommand() {
     const commands = await chrome.commands.getAll();
@@ -81,7 +104,10 @@
 
     if (!enabled) {
       stop();
+      hotSwapRunningCount = 0;
       if (activeTab === "developer") activeTab = "general";
+    } else if (hotSwapOwner) {
+      void syncModulesFromStorage(false);
     }
   }
 
@@ -97,6 +123,13 @@
   function startModuleHotSwap(id: string, dir: FileSystemDirectoryHandle) {
     startHotSwap(id, dir, {
       onStatus: (status, message) => {
+        if (status === "active") {
+          hotSwapRunningIds.add(id);
+        } else {
+          hotSwapRunningIds.delete(id);
+        }
+        hotSwapRunningCount = hotSwapRunningIds.size;
+        void setHotSwapActiveModuleIds(Array.from(hotSwapRunningIds));
         updateModuleState(id, {
           status,
           error:
@@ -173,13 +206,18 @@
         continue;
       }
 
-      if (isHotSwap && hotSwapModuleIds.has(module.id)) {
+      if (developerMode && isHotSwap && hotSwapModuleIds.has(module.id)) {
         if (!isHotSwapping(module.id)) {
           startModuleHotSwap(module.id, dir);
         }
         nextStates.push({
           meta: module,
-          status: prev?.status === "error" ? "error" : "active",
+          status:
+            prev?.status === "error"
+              ? "error"
+              : prev?.status === "active"
+                ? "active"
+                : "stopped",
           error: prev?.status === "error" ? prev.error : undefined,
           lastAppliedAt: prev?.lastAppliedAt,
         });
@@ -194,82 +232,20 @@
     }
 
     moduleStates = nextStates;
-  }
-
-  async function toggleHotSwapModule(id: string, event: Event) {
-    const selected = (event.currentTarget as HTMLInputElement).checked;
-    const next = new Set(hotSwapModuleIds);
-    if (selected) next.add(id);
-    else {
-      next.delete(id);
-      if (isHotSwapping(id)) stopHotSwap(id);
-      updateModuleState(id, { status: "stopped", error: undefined });
-    }
-    hotSwapModuleIds = next;
-    await setHotSwapModuleIds(Array.from(next));
-
-    if (isHotSwap && selected) {
-      const dir = (await getHandle(id)) as FileSystemDirectoryHandle | undefined;
-      if (dir) {
-        const granted = await requestReadPermission(dir);
-        if (granted) startModuleHotSwap(id, dir);
-      }
-    }
-  }
-
-  async function start() {
-    isHotSwap = true;
-    await syncModulesFromStorage(true);
+    hotSwapRunningCount = hotSwapRunningIds.size;
   }
 
   function stop() {
     stopAllHotSwaps();
+    hotSwapRunningIds.clear();
+    hotSwapRunningCount = 0;
+    void setHotSwapActiveModuleIds([]);
     isHotSwap = false;
     moduleStates = moduleStates.map((item) =>
       item.status === "missing-handle" || item.status === "needs-permission"
         ? item
         : { ...item, status: "stopped", error: undefined },
     );
-  }
-
-  async function grantPermission(id: string) {
-    const dir = (await getHandle(id)) as FileSystemDirectoryHandle | undefined;
-    if (!dir) {
-      updateModuleState(id, {
-        status: "missing-handle",
-        error: "Folder handle not found. Re-add module in popup.",
-      });
-      return;
-    }
-
-    const granted = await requestReadPermission(dir);
-    if (!granted) return;
-
-    if (isHotSwap && hotSwapModuleIds.has(id)) {
-      startModuleHotSwap(id, dir);
-      updateModuleState(id, { status: "active", error: undefined });
-    } else {
-      updateModuleState(id, { status: "stopped", error: undefined });
-    }
-  }
-
-  function formatStatusLabel(status: HotSwapStatus): string {
-    switch (status) {
-      case "active":
-        return "Hot Swapping";
-      case "stopped":
-        return "Stopped";
-      case "needs-permission":
-        return "Needs Permission";
-      case "missing-handle":
-        return "Missing Handle";
-      case "error":
-        return "Error";
-    }
-  }
-
-  function formatTime(ts: number): string {
-    return new Date(ts).toLocaleTimeString();
   }
 
   onMount(() => {
@@ -280,11 +256,13 @@
     void getDeveloperMode().then((enabled) => {
       developerMode = enabled;
       if (!enabled && activeTab === "developer") activeTab = "general";
+      if (enabled && hotSwapOwner) void syncModulesFromStorage(false);
     });
     void getHotSwapModuleIds().then((ids) => {
       hotSwapModuleIds = new Set(ids);
-      void syncModulesFromStorage(false);
+      if (hotSwapOwner) void syncModulesFromStorage(false);
     });
+    void acquireHotSwapLock();
 
     const onStorageChanged = (
       changes: Record<string, chrome.storage.StorageChange>,
@@ -297,6 +275,7 @@
         developerMode = enabled;
         if (!enabled) {
           stop();
+          hotSwapRunningCount = 0;
           if (activeTab === "developer") activeTab = "general";
         }
       }
@@ -316,12 +295,23 @@
 
     chrome.storage.onChanged.addListener(onStorageChanged);
     window.addEventListener("focus", syncSnapshotCommand);
-    window.addEventListener("pagehide", stopAllHotSwaps);
+    const onPageHide = () => {
+      stopAllHotSwaps();
+      hotSwapRunningIds.clear();
+      void setHotSwapModuleIds([]);
+      void setHotSwapActiveModuleIds([]);
+    };
+
+    window.addEventListener("pagehide", onPageHide);
 
     return () => {
       chrome.storage.onChanged.removeListener(onStorageChanged);
       window.removeEventListener("focus", syncSnapshotCommand);
-      window.removeEventListener("pagehide", stopAllHotSwaps);
+      window.removeEventListener("pagehide", onPageHide);
+      void setHotSwapModuleIds([]);
+      void setHotSwapActiveModuleIds([]);
+      releaseHotSwapLock?.();
+      releaseHotSwapLock = undefined;
       stopAllHotSwaps();
     };
   });
@@ -465,88 +455,27 @@
           <div class="space-y-1">
             <h3 id="hot-swap-heading" class="text-base font-semibold">Hot Swap</h3>
             <p class="text-sm text-muted">
-              Apply local module file changes without reloading the page.
+              Enable Hot Swap for active modules from the popup.
             </p>
           </div>
 
-          <p class="border-l-2 border-warn bg-warn-soft px-3 py-2.5 text-sm text-ink">
-            Keep this Options tab open while Hot Swap is running. Closing it stops the watcher.
+          {#if hotSwapRunningCount > 0}
+            <p class="border-l-2 border-warn bg-warn-soft px-3 py-2.5 text-sm text-ink">
+              Keep this Options tab open while Hot Swap is running. Closing it stops the watcher.
+            </p>
+          {:else if hotSwapOwner && hotSwapModuleIds.size > 0}
+            <p class="border-l-2 border-warn bg-warn-soft px-3 py-2.5 text-sm text-ink">
+              Selected modules need permission or are not ready yet.
+            </p>
+          {:else if !hotSwapOwner}
+            <p class="border-l-2 border-warn bg-warn-soft px-3 py-2.5 text-sm text-ink">
+              Another Options page currently owns the Hot Swap watcher.
+            </p>
+          {/if}
+
+          <p class="text-sm text-muted">
+            Watching <span class="font-medium text-ink">{hotSwapRunningCount}</span> active module{hotSwapRunningCount === 1 ? "" : "s"}.
           </p>
-
-          <button
-            type="button"
-            class="h-10 cursor-pointer rounded-md bg-accent px-4 text-sm font-semibold text-canvas transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-            disabled={!isHotSwap && hotSwapModuleIds.size === 0}
-            onclick={isHotSwap ? stop : start}
-          >
-            {isHotSwap ? "Stop Hot Swap" : "Start Hot Swap"}
-          </button>
-
-          <div class="space-y-3 border-t border-line pt-5">
-            <h4 class="text-sm font-semibold">
-              Active modules <span class="font-normal text-muted">({moduleStates.length})</span>
-            </h4>
-
-            {#if moduleStates.length === 0}
-              <p class="py-2 text-sm text-muted">
-                No active modules. Activate a module from the SiKlien popup.
-              </p>
-            {:else}
-              <ul>
-                {#each moduleStates as item (item.meta.id)}
-                  <li
-                    class="flex flex-col gap-3 border-b border-line py-4 text-sm sm:flex-row sm:items-start sm:justify-between"
-                  >
-                    <label class="flex min-w-0 items-start gap-3">
-                      <input
-                        type="checkbox"
-                        class="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-accent"
-                        checked={hotSwapModuleIds.has(item.meta.id)}
-                        onchange={(event) => toggleHotSwapModule(item.meta.id, event)}
-                        aria-label={`Hot Swap ${item.meta.name}`}
-                      />
-                      <div class="min-w-0 space-y-1.5">
-                      <div class="flex flex-wrap items-center gap-2">
-                        <span class="max-w-full wrap-break-word font-medium">{item.meta.name}</span>
-                        <span
-                          class="inline-flex rounded px-2 py-0.5 text-xs font-medium {item.status === 'active'
-                            ? 'bg-good-soft text-good'
-                            : item.status === 'needs-permission'
-                              ? 'bg-warn-soft text-warn'
-                              : item.status === 'error' || item.status === 'missing-handle'
-                                ? 'bg-danger-soft text-danger'
-                                : 'bg-surface-raised text-muted'}"
-                        >
-                          {formatStatusLabel(item.status)}
-                        </span>
-                      </div>
-
-                      {#if item.error}
-                        <p class="text-xs text-danger" role="alert">{item.error}</p>
-                      {/if}
-
-                      {#if item.lastAppliedAt}
-                        <p class="text-xs text-muted">
-                          Last applied: {formatTime(item.lastAppliedAt)}
-                        </p>
-                      {/if}
-                      </div>
-                    </label>
-
-                    {#if item.status === "needs-permission"}
-                      <button
-                        type="button"
-                        class="h-8 shrink-0 cursor-pointer self-start rounded-md border border-warn px-3 text-xs font-semibold text-warn transition-colors hover:bg-warn-soft"
-                        onclick={() => grantPermission(item.meta.id)}
-                      >
-                        Grant permission
-                      </button>
-                    {/if}
-                  </li>
-                {/each}
-              </ul>
-            {/if}
-          </div>
         </section>
     </div>
     {/if}
