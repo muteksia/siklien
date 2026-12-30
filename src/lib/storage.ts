@@ -4,6 +4,7 @@ import type ModuleMeta from "./module_meta";
 export const STORAGE_KEYS = {
   DEVELOPER_MODE: "developer_mode",
   HOT_SWAP_MODULE_IDS: "hot_swap_module_ids",
+  HOT_SWAP_ACTIVE_MODULE_IDS: "hot_swap_active_module_ids",
   SAVED_MODULES: "saved_modules",
   bundle: (id: string) => `bundle_${id}`,
   appliedTab: (tabId: number) => `applied_tab_${tabId}`,
@@ -26,6 +27,20 @@ export async function getHotSwapModuleIds(): Promise<string[]> {
 
 export async function setHotSwapModuleIds(ids: string[]): Promise<void> {
   await chrome.storage.local.set({ [STORAGE_KEYS.HOT_SWAP_MODULE_IDS]: ids });
+}
+
+export async function getHotSwapActiveModuleIds(): Promise<string[]> {
+  const result = await chrome.storage.local.get(STORAGE_KEYS.HOT_SWAP_ACTIVE_MODULE_IDS);
+  const ids = result[STORAGE_KEYS.HOT_SWAP_ACTIVE_MODULE_IDS];
+  return Array.isArray(ids)
+    ? ids.filter((id): id is string => typeof id === "string")
+    : [];
+}
+
+export async function setHotSwapActiveModuleIds(ids: string[]): Promise<void> {
+  await chrome.storage.local.set({
+    [STORAGE_KEYS.HOT_SWAP_ACTIVE_MODULE_IDS]: ids,
+  });
 }
 
 export async function getSavedModules(): Promise<ModuleMeta[]> {

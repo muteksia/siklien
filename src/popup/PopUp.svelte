@@ -11,9 +11,15 @@
   import { buildBundle, readManifest } from "../lib/module_utils";
   import {
     activateModuleBundle,
+    getDeveloperMode,
+    getHotSwapActiveModuleIds,
+    getHotSwapModuleIds,
     getSavedModules,
     removeBundle,
+    setHotSwapActiveModuleIds,
+    setHotSwapModuleIds,
     setSavedModules,
+    STORAGE_KEYS,
   } from "../lib/storage";
   import { initializeTheme } from "../lib/theme";
   import ModuleRow from "./ModuleRow.svelte";
@@ -24,6 +30,10 @@
   let modules = $state<ModuleMeta[]>([]);
   let query = $state("");
   let addError = $state("");
+  let developerMode = $state(false);
+  let hotSwapModuleIds = $state<Set<string>>(new Set());
+  let hotSwapActiveModuleIds = $state<Set<string>>(new Set());
+  let hotSwapPendingIds = $state<Set<string>>(new Set());
 
   let dragId = $state<string | null>(null);
   let dragStartY = $state(0);
@@ -89,7 +99,15 @@
 
   async function removeModule(id: string) {
     modules = modules.filter((module) => module.id !== id);
+    const nextHotSwapIds = new Set(hotSwapModuleIds);
+    nextHotSwapIds.delete(id);
+    hotSwapModuleIds = nextHotSwapIds;
+    const nextActiveHotSwapIds = new Set(hotSwapActiveModuleIds);
+    nextActiveHotSwapIds.delete(id);
+    hotSwapActiveModuleIds = nextActiveHotSwapIds;
     await setSavedModules($state.snapshot(modules));
+    await setHotSwapModuleIds(Array.from(nextHotSwapIds));
+    await setHotSwapActiveModuleIds(Array.from(nextActiveHotSwapIds));
     await deleteHandle(id);
     await removeBundle(id);
   }
@@ -120,9 +138,62 @@
       }
     } else {
       modules = nextModules;
+      const nextHotSwapIds = new Set(hotSwapModuleIds);
+      nextHotSwapIds.delete(id);
+      hotSwapModuleIds = nextHotSwapIds;
+      const nextActiveHotSwapIds = new Set(hotSwapActiveModuleIds);
+      nextActiveHotSwapIds.delete(id);
+      hotSwapActiveModuleIds = nextActiveHotSwapIds;
       await setSavedModules($state.snapshot(modules));
+      await setHotSwapActiveModuleIds(Array.from(nextActiveHotSwapIds));
+      await setHotSwapModuleIds(Array.from(nextHotSwapIds));
       await removeBundle(id);
     }
+  }
+
+  async function toggleHotSwap(id: string) {
+    if (hotSwapPendingIds.has(id)) return;
+    addError = "";
+    const module = modules.find((item) => item.id === id);
+    if (!developerMode || !module?.active) return;
+
+    const next = new Set(hotSwapModuleIds);
+    if (next.has(id)) {
+      const pendingNext = new Set(hotSwapPendingIds);
+      pendingNext.add(id);
+      hotSwapPendingIds = pendingNext;
+      next.delete(id);
+      hotSwapModuleIds = next;
+      await setHotSwapModuleIds(Array.from(next));
+      const activeNext = new Set(hotSwapActiveModuleIds);
+      activeNext.delete(id);
+      hotSwapActiveModuleIds = activeNext;
+      await setHotSwapActiveModuleIds(Array.from(activeNext));
+      const pendingDone = new Set(hotSwapPendingIds);
+      pendingDone.delete(id);
+      hotSwapPendingIds = pendingDone;
+      return;
+    }
+
+    const enablePending = new Set(hotSwapPendingIds);
+    enablePending.add(id);
+    hotSwapPendingIds = enablePending;
+
+    const dir = await getHandleWithReadPermission(id);
+    if (!dir) {
+      const pendingDone = new Set(hotSwapPendingIds);
+      pendingDone.delete(id);
+      hotSwapPendingIds = pendingDone;
+      addError = "Read permission is required to enable Hot Swap for this module.";
+      return;
+    }
+
+    next.add(id);
+    hotSwapModuleIds = next;
+    await setHotSwapModuleIds(Array.from(next));
+    const pendingDone = new Set(hotSwapPendingIds);
+    pendingDone.delete(id);
+    hotSwapPendingIds = pendingDone;
   }
 
   function onDragStart(e: PointerEvent, id: string) {
@@ -191,6 +262,48 @@
     void getSavedModules().then((saved) => {
       modules = saved;
     });
+    void getDeveloperMode().then((enabled) => {
+      developerMode = enabled;
+    });
+    void getHotSwapModuleIds().then((ids) => {
+      hotSwapModuleIds = new Set(ids);
+    });
+    void getHotSwapActiveModuleIds().then((ids) => {
+      hotSwapActiveModuleIds = new Set(ids);
+    });
+
+    const onStorageChanged = (
+      changes: Record<string, chrome.storage.StorageChange>,
+      area: string,
+    ) => {
+      if (area !== "local") return;
+      if (changes[STORAGE_KEYS.DEVELOPER_MODE]) {
+        developerMode = changes[STORAGE_KEYS.DEVELOPER_MODE].newValue === true;
+      }
+      if (changes[STORAGE_KEYS.HOT_SWAP_MODULE_IDS]) {
+        const ids = changes[STORAGE_KEYS.HOT_SWAP_MODULE_IDS].newValue;
+        hotSwapModuleIds = new Set(
+          Array.isArray(ids)
+            ? ids.filter((id): id is string => typeof id === "string")
+            : [],
+        );
+      }
+      if (changes[STORAGE_KEYS.HOT_SWAP_ACTIVE_MODULE_IDS]) {
+        const ids = changes[STORAGE_KEYS.HOT_SWAP_ACTIVE_MODULE_IDS].newValue;
+        hotSwapActiveModuleIds = new Set(
+          Array.isArray(ids)
+            ? ids.filter((id): id is string => typeof id === "string")
+            : [],
+        );
+      }
+      if (changes[STORAGE_KEYS.SAVED_MODULES]) {
+        const saved = changes[STORAGE_KEYS.SAVED_MODULES].newValue;
+        if (Array.isArray(saved)) modules = saved as ModuleMeta[];
+      }
+    };
+
+    chrome.storage.onChanged.addListener(onStorageChanged);
+    return () => chrome.storage.onChanged.removeListener(onStorageChanged);
   });
 </script>
 
@@ -270,6 +383,10 @@
           {reorderModule}
           onToggle={toggleActive}
           onRemove={removeModule}
+          hotSwapVisible={developerMode && module.active}
+          hotSwapActive={hotSwapActiveModuleIds.has(module.id)}
+          hotSwapPending={hotSwapPendingIds.has(module.id)}
+          onHotSwapToggle={toggleHotSwap}
         />
       {:else}
         <li class="flex h-10 items-center justify-center text-xs text-muted">
@@ -282,7 +399,8 @@
   <footer class="flex items-center justify-between gap-2 px-4 py-3">
     <p class="min-w-0 truncate text-[11px] text-muted">
       {modules.length} modules ·
-      <span class="text-good">{activeCount} active</span>
+      <span class="text-good">{activeCount} active</span>{#if developerMode} ·
+      <span class="text-accent">{hotSwapActiveModuleIds.size} watching</span>{/if}
     </p>
     <div class="flex flex-row gap-2">
       <button

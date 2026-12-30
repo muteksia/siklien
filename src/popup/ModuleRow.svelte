@@ -12,6 +12,10 @@
     reorderModule: (id: string, direction: -1 | 1) => void;
     onToggle: (id: string) => void;
     onRemove: (id: string) => void;
+    hotSwapVisible: boolean;
+    hotSwapActive: boolean;
+    hotSwapPending: boolean;
+    onHotSwapToggle: (id: string) => void;
   }
 
   let {
@@ -25,6 +29,10 @@
     reorderModule,
     onToggle,
     onRemove,
+    hotSwapVisible,
+    hotSwapActive,
+    hotSwapPending,
+    onHotSwapToggle,
   }: Props = $props();
 
   /** Scrolls overflowing module names horizontally on hover. */
@@ -157,6 +165,35 @@
       {module.name}
     </span>
   </div>
+
+  {#if hotSwapVisible}
+    <button
+      type="button"
+      disabled={hotSwapPending}
+      class="flex h-6 w-6 shrink-0 items-center justify-center rounded border transition-colors hover:cursor-pointer disabled:cursor-wait disabled:opacity-60 {hotSwapPending
+        ? 'border-warn/50 bg-warn-soft text-warn'
+        : hotSwapActive
+        ? 'border-accent/50 bg-accent-soft text-accent hover:border-accent'
+        : 'border-line bg-surface text-muted hover:border-accent/50 hover:text-accent'}"
+      aria-label={hotSwapPending ? `Changing Hot Swap for ${module.name}` : `${hotSwapActive ? 'Disable' : 'Enable'} Hot Swap for ${module.name}`}
+      title="{hotSwapActive ? 'Disable' : 'Enable'} Hot Swap"
+      onclick={() => onHotSwapToggle(module.id)}
+    >
+      <svg
+        class="h-3.5 w-3.5 fill-none stroke-current stroke-2"
+        viewBox="0 0 24 24"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        {#if hotSwapPending}
+          <path d="M12 3v3M12 18v3M3 12h3M18 12h3" />
+        {:else}
+          <path d="M20 11a8 8 0 1 1-2.34-5.66M20 4v7h-7" />
+        {/if}
+      </svg>
+    </button>
+  {/if}
 
   <button
     type="button"

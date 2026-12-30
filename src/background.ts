@@ -4,11 +4,150 @@ import {
 } from "./background/reconcile";
 import { clearAppliedTabState } from "./lib/applied_store";
 import { captureMhtml } from "./lib/mhtml";
-import { getDeveloperMode, STORAGE_KEYS } from "./lib/storage";
+import {
+  getDeveloperMode,
+  getBundle,
+  getHotSwapModuleIds,
+  getSavedModules,
+  setBundle,
+  setHotSwapActiveModuleIds,
+  setHotSwapModuleIds,
+  STORAGE_KEYS,
+} from "./lib/storage";
 import { isInjectableUrl } from "./lib/url_matcher";
 
 const LOG = "[SiKlien]";
 const tabQueues = new Map<number, Promise<void>>();
+const OFFSCREEN_URL = "offscreen.html";
+let ensureOffscreenPromise = Promise.resolve();
+
+async function hasOffscreenDocument(): Promise<boolean> {
+  if (typeof chrome.offscreen.hasDocument === "function") {
+    return chrome.offscreen.hasDocument();
+  }
+
+  if (typeof chrome.runtime.getContexts !== "function") return false;
+
+  const contexts = await chrome.runtime.getContexts({
+    contextTypes: [chrome.runtime.ContextType.OFFSCREEN_DOCUMENT],
+  });
+  return contexts.length > 0;
+}
+
+async function ensureOffscreenDocument(): Promise<void> {
+  if (await hasOffscreenDocument()) return;
+  await chrome.offscreen.createDocument({
+    url: OFFSCREEN_URL,
+    reasons: [chrome.offscreen.Reason.WORKERS],
+    justification: "Run the local Hot Swap file watchers in a persistent DOM context.",
+  });
+}
+
+async function closeOffscreenDocument(): Promise<void> {
+  if (await hasOffscreenDocument()) {
+    await chrome.offscreen.closeDocument();
+  }
+}
+
+async function sendOffscreenMessage(message: object): Promise<void> {
+  await ensureOffscreenDocument();
+  await chrome.runtime.sendMessage(message);
+}
+
+async function resetHotSwapAtStartup(): Promise<void> {
+  await Promise.all([
+    setHotSwapModuleIds([]),
+    setHotSwapActiveModuleIds([]),
+  ]);
+
+  await closeOffscreenDocument();
+}
+
+void resetHotSwapAtStartup();
+
+chrome.runtime.onStartup.addListener(() => {
+  void resetHotSwapAtStartup();
+});
+
+chrome.runtime.onSuspend.addListener(() => {
+  void resetHotSwapAtStartup();
+});
+
+chrome.runtime.onInstalled.addListener((details) => {
+  if (details.reason === "update" || details.reason === "install") {
+    void resetHotSwapAtStartup();
+  }
+});
+
+function queueEnsureOffscreen(): Promise<void> {
+  ensureOffscreenPromise = ensureOffscreenPromise
+    .catch(() => {})
+    .then(syncOffscreenIfNeeded);
+  return ensureOffscreenPromise;
+}
+
+async function syncOffscreenIfNeeded(): Promise<void> {
+  const developerMode = await getDeveloperMode();
+  const [selectedIds, modules] = await Promise.all([
+    getHotSwapModuleIds(),
+    getSavedModules(),
+  ]);
+  const selected = new Set(selectedIds);
+  const hasEligibleHotSwap = modules.some(
+    (module) => module.active && selected.has(module.id),
+  );
+  if (!developerMode || !hasEligibleHotSwap) {
+    await closeOffscreenDocument();
+    await setHotSwapActiveModuleIds([]);
+    return;
+  }
+
+  await sendOffscreenMessage({
+    type: "siklien-hot-swap-sync",
+    payload: {
+      developerMode,
+      selectedIds,
+      savedModules: modules,
+    },
+  });
+}
+
+chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (message?.type === "siklien-hot-swap-state") {
+    void (async () => {
+      await setHotSwapActiveModuleIds(message.runningIds ?? []);
+      if (message.disableSelections === true) {
+        await setHotSwapModuleIds([]);
+      }
+      sendResponse({ ok: true });
+    })();
+    return true;
+  }
+
+  if (message?.type === "siklien-hot-swap-get-bundle") {
+    void getBundle(message.id).then((bundle) => sendResponse({ bundle }));
+    return true;
+  }
+
+  if (message?.type === "siklien-hot-swap-set-bundle") {
+    void setBundle(message.id, message.bundle).then(() => sendResponse({ ok: true }));
+    return true;
+  }
+
+  return false;
+});
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== "local") return;
+
+  const relevant = [
+    STORAGE_KEYS.DEVELOPER_MODE,
+    STORAGE_KEYS.HOT_SWAP_MODULE_IDS,
+    STORAGE_KEYS.SAVED_MODULES,
+  ].some((key) => changes[key]);
+
+  if (relevant) void queueEnsureOffscreen();
+});
 
 function safeName(title: string): string {
   const clean = title

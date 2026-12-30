@@ -7,4 +7,11 @@ import manifest from "./manifest.config.ts";
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [svelte(), tailwindcss(), crx({manifest})],
+  build: {
+    rollupOptions: {
+      input: {
+        offscreen: "offscreen.html",
+      },
+    },
+  },
 })

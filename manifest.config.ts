@@ -31,6 +31,7 @@ export default defineManifest({
     "userScripts",
     "downloads",
     "debugger",
+    "offscreen",
   ],
   host_permissions: ["<all_urls>"],
 });
