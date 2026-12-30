@@ -27,7 +27,37 @@ async function trackExistingWatcherTabs(): Promise<void> {
   }
 }
 
+async function resetHotSwapAtStartup(): Promise<void> {
+  await Promise.all([
+    setHotSwapModuleIds([]),
+    setHotSwapActiveModuleIds([]),
+  ]);
+
+  const watcherUrl = chrome.runtime.getURL("watcher.html");
+  const watcherTabs = await chrome.tabs.query({ url: watcherUrl });
+  await Promise.all(
+    watcherTabs.map((tab) =>
+      tab.id === undefined ? Promise.resolve() : chrome.tabs.remove(tab.id),
+    ),
+  );
+}
+
+void resetHotSwapAtStartup();
 void trackExistingWatcherTabs();
+
+chrome.runtime.onStartup.addListener(() => {
+  void resetHotSwapAtStartup();
+});
+
+chrome.runtime.onSuspend.addListener(() => {
+  void resetHotSwapAtStartup();
+});
+
+chrome.runtime.onInstalled.addListener((details) => {
+  if (details.reason === "update" || details.reason === "install") {
+    void resetHotSwapAtStartup();
+  }
+});
 
 chrome.tabs.onCreated.addListener((tab) => {
   const watcherUrl = chrome.runtime.getURL("watcher.html");
