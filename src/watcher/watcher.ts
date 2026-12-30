@@ -35,6 +35,7 @@ app.innerHTML = `
       <p id="watcher-message" class="text-sm text-muted">
         Keep this tab open while Hot Swap is active.
       </p>
+      <ul id="watcher-status-list" class="mx-auto max-w-sm space-y-2 text-left"></ul>
       <p class="rounded-md border border-warn/40 bg-warn-soft px-4 py-3 text-sm text-ink">
         Closing this tab will stop and disable every active Hot Swap.
       </p>
@@ -43,6 +44,34 @@ app.innerHTML = `
 `;
 
 const runningIds = new Set<string>();
+const statusByModuleId = new Map<string, { name: string; status: string }>();
+
+function updateWatcherStatus(): void {
+  const message = document.getElementById("watcher-message");
+  if (message) {
+    message.textContent = runningIds.size > 0
+      ? `${runningIds.size} Hot Swap watcher${runningIds.size === 1 ? "" : "s"} active.`
+      : "Waiting for active modules and folder permissions.";
+  }
+
+  const list = document.getElementById("watcher-status-list");
+  if (!list) return;
+
+  list.innerHTML = Array.from(statusByModuleId.entries())
+    .map(([id, item]) => {
+      const running = runningIds.has(id);
+      const label = running ? "Active" : item.status;
+      const color = running
+        ? "text-good"
+        : item.status === "Error" || item.status === "Permission required"
+          ? "text-danger"
+          : "text-warn";
+      return `<li class="flex items-center justify-between rounded-md border border-line bg-surface px-3 py-2 text-sm"><span class="min-w-0 truncate font-medium">${item.name.replace(/[<>&]/g, "")}</span><span class="shrink-0 ${color}">${label}</span></li>`;
+    })
+    .join("");
+
+  void setHotSwapActiveModuleIds(Array.from(runningIds));
+}
 
 async function syncWatchers(): Promise<void> {
   const [developerMode, selectedIds, saved] = await Promise.all([
@@ -54,14 +83,20 @@ async function syncWatchers(): Promise<void> {
   if (!developerMode) {
     stopAllHotSwaps();
     runningIds.clear();
+    statusByModuleId.clear();
     await setHotSwapActiveModuleIds([]);
     await setHotSwapModuleIds([]);
+    updateWatcherStatus();
     return;
   }
 
   const selected = new Set(selectedIds);
   const activeModules = saved.filter((module) => module.active && selected.has(module.id));
   const activeIds = new Set(activeModules.map((module) => module.id));
+
+  for (const id of Array.from(statusByModuleId.keys())) {
+    if (!activeIds.has(id)) statusByModuleId.delete(id);
+  }
 
   for (const id of Array.from(runningIds)) {
     if (!activeIds.has(id)) {
@@ -81,9 +116,12 @@ async function syncWatchers(): Promise<void> {
 
   for (const module of activeModules) {
     const dir = handles.get(module.id);
+    statusByModuleId.set(module.id, { name: module.name, status: "Waiting" });
+
     if (!dir) {
       stopHotSwap(module.id);
       runningIds.delete(module.id);
+      statusByModuleId.set(module.id, { name: module.name, status: "Folder unavailable" });
       continue;
     }
 
@@ -95,28 +133,37 @@ async function syncWatchers(): Promise<void> {
     if (permission !== "granted") {
       stopHotSwap(module.id);
       runningIds.delete(module.id);
+      statusByModuleId.set(module.id, { name: module.name, status: "Permission required" });
       continue;
     }
 
     if (!isHotSwapping(module.id)) {
       startHotSwap(module.id, dir, {
-        onStatus: (status) => {
-          if (status === "active") runningIds.add(module.id);
-          else runningIds.delete(module.id);
-          void setHotSwapActiveModuleIds(Array.from(runningIds));
+        onStatus: (status, message) => {
+          if (status === "active") {
+            runningIds.add(module.id);
+            statusByModuleId.set(module.id, { name: module.name, status: "Active" });
+          } else {
+            runningIds.delete(module.id);
+            statusByModuleId.set(module.id, {
+              name: module.name,
+              status: status === "needs-permission"
+                ? "Permission required"
+                : status === "error"
+                  ? "Error"
+                  : "Waiting",
+            });
+          }
+          updateWatcherStatus();
         },
       });
+    } else {
+      runningIds.add(module.id);
+      statusByModuleId.set(module.id, { name: module.name, status: "Active" });
     }
   }
 
-  await setHotSwapActiveModuleIds(Array.from(runningIds));
-
-  const message = document.getElementById("watcher-message");
-  if (message) {
-    message.textContent = runningIds.size > 0
-      ? `${runningIds.size} Hot Swap watcher${runningIds.size === 1 ? "" : "s"} active.`
-      : "Waiting for active modules and folder permissions.";
-  }
+  updateWatcherStatus();
 }
 
 void syncWatchers();
