@@ -15,6 +15,8 @@ function applyTheme(preference: ThemePreference) {
   document.documentElement.dataset.theme = preference;
 }
 
+let themeListenerAttached = false;
+
 export async function initializeTheme(): Promise<ThemePreference> {
   const stored = await chrome.storage.local.get(THEME_STORAGE_KEY);
   const preference = isThemePreference(stored[THEME_STORAGE_KEY])
@@ -23,11 +25,14 @@ export async function initializeTheme(): Promise<ThemePreference> {
 
   applyTheme(preference);
 
-  chrome.storage.onChanged.addListener((changes, area) => {
-    if (area !== "local" || !(THEME_STORAGE_KEY in changes)) return;
-    const next = changes[THEME_STORAGE_KEY].newValue;
-    applyTheme(isThemePreference(next) ? next : "system");
-  });
+  if (!themeListenerAttached) {
+    themeListenerAttached = true;
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== "local" || !(THEME_STORAGE_KEY in changes)) return;
+      const next = changes[THEME_STORAGE_KEY].newValue;
+      applyTheme(isThemePreference(next) ? next : "system");
+    });
+  }
 
   return preference;
 }

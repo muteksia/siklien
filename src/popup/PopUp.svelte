@@ -23,6 +23,7 @@
   } from "../lib/storage";
   import { initializeTheme } from "../lib/theme";
   import ModuleRow from "./ModuleRow.svelte";
+  import Logo from "../lib/components/Logo.svelte";
 
   // Must match the row height class in ModuleRow.svelte (h-8 = 32px).
   const ROW_HEIGHT = 32;
@@ -313,22 +314,15 @@
   <header class="flex items-center justify-between px-4 py-3">
     <div class="flex items-center gap-2.5">
       <span
-        class="flex h-7 w-7 items-center justify-center rounded-md bg-accent-soft text-accent"
+        class="flex h-7 w-7 items-center justify-center rounded-md bg-surface-raised text-ink"
         aria-hidden="true"
       >
-        <svg
-          class="h-4 w-4 fill-none stroke-current stroke-2"
-          viewBox="0 0 24 24"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-        >
-          <path d="M4 7h16M4 12h10M4 17h7" />
-        </svg>
+        <Logo size={16} />
       </span>
-      <h1 class="text-sm font-semibold leading-none">SiKlien</h1>
+      <h1 class="text-lg font-semibold leading-none">SiKlien</h1>
     </div>
     <button
-      class="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-line bg-surface text-muted transition-colors hover:bg-surface-raised hover:text-ink hover:cursor-pointer"
+      class="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-accent/40 bg-accent-soft text-accent transition-colors hover:border-accent hover:cursor-pointer"
       aria-label="Add module"
       onclick={addModuleFromFolder}
     >
@@ -356,7 +350,7 @@
     {/if}
 
     <label
-      class="flex h-9 cursor-text items-center gap-2 rounded-md border border-line bg-surface px-2.5 transition-colors focus-within:border-accent"
+      class="flex h-10 cursor-text items-center gap-2 rounded-md border border-line bg-surface px-3 transition-colors focus-within:border-active"
     >
       <img src={iconSearchPng} alt="" class="h-3.5 w-3.5 shrink-0" />
       <input
@@ -364,7 +358,7 @@
         placeholder="Search modules..."
         aria-label="Search modules"
         bind:value={query}
-        class="min-w-0 flex-1 bg-transparent text-xs text-ink placeholder:text-muted focus:outline-none!"
+        class="min-w-0 flex-1 bg-transparent text-sm text-ink placeholder:text-muted focus:outline-none!"
       />
     </label>
 
@@ -383,28 +377,50 @@
           {reorderModule}
           onToggle={toggleActive}
           onRemove={removeModule}
-          hotSwapVisible={developerMode && module.active}
+          hotSwapVisible={developerMode}
           hotSwapActive={hotSwapActiveModuleIds.has(module.id)}
           hotSwapPending={hotSwapPendingIds.has(module.id)}
           onHotSwapToggle={toggleHotSwap}
         />
       {:else}
-        <li class="flex h-10 items-center justify-center text-xs text-muted">
-          {modules.length === 0 ? "No modules yet" : "No modules found"}
+        <li class="flex min-h-10 flex-col items-center justify-center gap-1 py-3 text-center text-sm text-muted">
+          {#if modules.length === 0}
+            <span class="text-ink">No modules yet</span>
+            <span class="text-xs">Click + to add a module folder</span>
+          {:else}
+            <span>No modules found</span>
+          {/if}
         </li>
       {/each}
     </ul>
   </section>
 
   <footer class="flex items-center justify-between gap-2 px-4 py-3">
-    <p class="min-w-0 truncate text-[11px] text-muted">
+    <p class="min-w-0 truncate text-xs text-muted">
       {modules.length} modules ·
-      <span class="text-good">{activeCount} active</span>{#if developerMode} ·
-      <span class="text-accent">{hotSwapActiveModuleIds.size} watching</span>{/if}
+      <span class="text-active/80">{activeCount} active</span>{#if developerMode} ·
+      <span class="rounded-full bg-highlight-soft px-1.5 py-0.5 text-highlight">{hotSwapActiveModuleIds.size} watching</span>{/if}
     </p>
     <div class="flex flex-row gap-2">
       <button
-        class="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 text-xs font-medium text-ink transition-colors hover:bg-surface-raised"
+        class="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md border border-line bg-surface text-muted transition-colors hover:bg-surface-raised hover:text-ink"
+        aria-label="About and credits"
+        title="About and credits"
+        onclick={() => chrome.runtime.openOptionsPage()}
+      >
+        <svg
+          class="h-4 w-4 fill-none stroke-current stroke-2"
+          viewBox="0 0 24 24"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 11v5M12 8h.01" />
+        </svg>
+      </button>
+      <button
+        class="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 text-sm font-medium text-ink transition-colors hover:bg-surface-raised"
         onclick={() => chrome.runtime.openOptionsPage()}
       >
         Options
