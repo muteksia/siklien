@@ -77,17 +77,17 @@
 </script>
 
 <li
-  class="relative flex h-8 items-center gap-2 px-1 {isDragging
+  class="relative flex h-10 items-center gap-2 px-1 {isDragging
       ? 'z-10 bg-surface-raised'
     : 'transition-transform duration-150'}"
   style="transform: translateY({offsetY}px)"
 >
   <button
     type="button"
-    class="flex h-6 w-5 shrink-0 touch-none items-center justify-center rounded text-muted hover:bg-accent-soft hover:text-accent disabled:cursor-not-allowed disabled:opacity-40 {dragDisabled
+    class="flex h-9 w-9 shrink-0 touch-none items-center justify-center rounded text-muted hover:bg-surface-raised hover:text-ink disabled:cursor-not-allowed disabled:opacity-40 {dragDisabled
       ? 'cursor-not-allowed'
       : 'cursor-grab active:cursor-grabbing'}"
-    aria-label="Move {module.name} up"
+    aria-label="Reorder {module.name}, use arrow keys to move"
     title="Drag to reorder; use arrow keys to move"
     disabled={dragDisabled}
     onclick={() => reorderModule(module.id, -1)}
@@ -116,7 +116,7 @@
   </button>
 
   <label
-    class="flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded"
+    class="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded"
   >
     <input
       type="checkbox"
@@ -125,7 +125,7 @@
       aria-label="{module.active ? 'Deactivate' : 'Activate'} {module.name}"
       class="module-checkbox sr-only"
     />
-    <span class="flex h-4 w-4 items-center justify-center rounded border border-line bg-surface text-accent">
+    <span class="flex h-4 w-4 items-center justify-center rounded border border-line bg-surface text-active">
       {#if module.active}
         <svg
           class="h-3 w-3 fill-none stroke-current stroke-2"
@@ -141,23 +141,28 @@
   </label>
 
   <svg
-    class="h-4 w-4 shrink-0 fill-[#c0c0c5]"
+    class="h-4 w-4 shrink-0"
     viewBox="0 0 1024 1024"
     aria-hidden="true"
   >
     <path
-      class="fill-accent"
+      class="fill-active"
       d="M0 395.597 L1024 395.597 L1024 814.318 C1024 892.345 960.747 955.597 882.721 955.597 L141.279 955.597 C63.253 955.597 0 892.345 0 814.318 Z"
     />
     <path
-      class="fill-accent"
+      class="fill-active"
       d="M141.279 68.403 L370.727 68.403 C448.254 68.403 511.298 130.879 512 208.403 L512 208.403 L884 208.403 C961.32 208.403 1024 271.083 1024 348.403 L1024 348.403 L0 348.403 L0 209.682 C0 131.655 63.253 68.403 141.279 68.403 Z"
     />
   </svg>
 
+  <span
+    class="h-1.5 w-1.5 shrink-0 rounded-full {module.active ? 'bg-active' : 'bg-muted'}"
+    aria-hidden="true"
+  ></span>
+
   <div
     {@attach marquee}
-    class="min-w-0 flex-1 overflow-hidden text-left text-xs {module.active
+    class="min-w-0 flex-1 overflow-hidden text-left text-base font-medium {module.active
       ? 'text-ink'
       : 'text-muted'}"
   >
@@ -169,12 +174,12 @@
   {#if hotSwapVisible}
     <button
       type="button"
-      disabled={hotSwapPending}
-      class="flex h-6 w-6 shrink-0 items-center justify-center rounded border transition-colors hover:cursor-pointer disabled:cursor-wait disabled:opacity-60 {hotSwapPending
-        ? 'border-warn/50 bg-warn-soft text-warn'
+      disabled={hotSwapPending || !module.active}
+      class="flex h-6 w-6 shrink-0 items-center justify-center rounded border transition-colors hover:cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 {hotSwapPending
+        ? 'border-highlight/50 bg-highlight-soft text-highlight'
         : hotSwapActive
-        ? 'border-accent/50 bg-accent-soft text-accent hover:border-accent'
-        : 'border-line bg-surface text-muted hover:border-accent/50 hover:text-accent'}"
+        ? 'border-highlight/50 bg-highlight-soft text-highlight hover:border-highlight'
+        : 'border-line bg-surface text-muted hover:border-ink/40 hover:text-ink'}"
       aria-label={hotSwapPending ? `Changing Hot Swap for ${module.name}` : `${hotSwapActive ? 'Disable' : 'Enable'} Hot Swap for ${module.name}`}
       title="{hotSwapActive ? 'Disable' : 'Enable'} Hot Swap"
       onclick={() => onHotSwapToggle(module.id)}
