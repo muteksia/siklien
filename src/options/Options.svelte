@@ -1,6 +1,5 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import Logo from "../lib/components/Logo.svelte";
   import {
     getDeveloperMode,
     setDeveloperMode,
@@ -101,7 +100,6 @@
       <p
         class="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted"
       >
-        <Logo size={14} />
         SiKlien
       </p>
       <h1 class="text-2xl font-semibold">Options</h1>

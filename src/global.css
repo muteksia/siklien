@@ -27,8 +27,8 @@
   --ui-line: #dfe1dc;
   --ui-accent: #d9853f;
   --ui-accent-soft: #f7dfc5;
-  --ui-active: #7096b5;
-  --ui-active-soft: #ddeaf2;
+  --ui-active: #7657b5;
+  --ui-active-soft: #eee7f8;
   --ui-highlight: #b69a49;
   --ui-highlight-soft: #f6edc8;
   --ui-danger: #b85a4d;
@@ -46,8 +46,8 @@
     --ui-line: #414442;
     --ui-accent: #f0a158;
     --ui-accent-soft: #4c3a2a;
-    --ui-active: #83aac8;
-    --ui-active-soft: #304858;
+    --ui-active: #b09ae6;
+    --ui-active-soft: #3e3452;
     --ui-highlight: #dfc66e;
     --ui-highlight-soft: #504a2d;
     --ui-danger: #df8e80;
@@ -65,8 +65,8 @@
   --ui-line: #414442;
   --ui-accent: #f0a158;
   --ui-accent-soft: #4c3a2a;
-  --ui-active: #83aac8;
-  --ui-active-soft: #304858;
+  --ui-active: #b09ae6;
+  --ui-active-soft: #3e3452;
   --ui-highlight: #dfc66e;
   --ui-highlight-soft: #504a2d;
   --ui-danger: #df8e80;

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import iconSearchPng from "../assets/icon-search.png";
+  import iconSearchPng from "../assets/icon-search.webp";
   import {
     deleteHandle,
     getHandles,
@@ -23,7 +23,6 @@
   } from "../lib/storage";
   import { initializeTheme } from "../lib/theme";
   import ModuleRow from "./ModuleRow.svelte";
-  import Logo from "../lib/components/Logo.svelte";
 
   // Must match the row height class in ModuleRow.svelte (h-8 = 32px).
   const ROW_HEIGHT = 32;
@@ -312,15 +311,7 @@
   class="flex h-100 w-100 flex-col overflow-hidden border border-line bg-canvas text-ink"
 >
   <header class="flex items-center justify-between px-4 py-3">
-    <div class="flex items-center gap-2.5">
-      <span
-        class="flex h-7 w-7 items-center justify-center rounded-md bg-surface-raised text-ink"
-        aria-hidden="true"
-      >
-        <Logo size={16} />
-      </span>
-      <h1 class="text-lg font-semibold leading-none">SiKlien</h1>
-    </div>
+    <h1 class="text-lg font-semibold leading-none">SiKlien</h1>
     <button
       class="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-accent/40 bg-accent-soft text-accent transition-colors hover:border-accent hover:cursor-pointer"
       aria-label="Add module"
