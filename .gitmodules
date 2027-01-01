@@ -1,0 +1,6 @@
+[submodule "examples/modules/ytl-video-chat-only"]
+	path = examples/modules/ytl-video-chat-only
+	url = https://github.com/tekajaa/ytl-video-chat-only
+[submodule "examples/modules/ytc-custom-css"]
+	path = examples/modules/ytc-custom-css
+	url = https://github.com/tekajaa/ytc-custom-css

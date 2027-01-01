@@ -1,9 +1,0 @@
-{
-  "format_version": 0,
-  "name": "Youtube Video Chat Layout",
-  "files": "script.js",
-  "rules": {
-    "url": "^.*youtube\\.com\\/watch\\?v=.*$",
-    "inject": "script.js"
-  }
-}
