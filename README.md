@@ -1,26 +1,73 @@
-> This project is still under development.
-
 <p align="center">
-  <img src="assets/logo.png" width="128" height="128" alt="Siklien icon">
+  <img src="assets/logo.png" width="128" height="128" alt="SiKlien icon">
 </p>
 
 <h1 align="center">SiKlien</h1>
 
 <p align="center">
-  A Chrome Manifest V3 extension for running local <b>Client-Side Modules</b> (CSS, HTML, and JavaScript) on matching web pages, featuring seamless no-reload <b>Hot Swap</b> dev tools and top-wins module priority ordering.
+  Run local client-side modules (CSS, HTML, and JavaScript) on matching web pages, with no-reload Hot Swap in Developer Mode.
 </p>
 
+> **Status:** Under active development.
 
-## Architecture
+## Features
 
-- **`src/popup/` (`PopUp.svelte`, `ModuleRow.svelte`)**: Manages local module folders, activation toggles, search filtering, and drag-and-drop priority ordering (`0` = highest priority).
-- **`src/options/` (`Options.svelte`)**: Hosts the **Hot Swap** dev tools UI and per-module File System Access permissions.
-- **`src/background/` (`injectors.ts`, `reconcile.ts`) & `src/background.ts`**: Service worker that reconciles active modules from bottom to top without reloading tabs.
-- **`src/lib/`**: Shared storage helpers (`storage.ts`, `applied_store.ts`, `handle_store.ts`), manifest/bundle utilities (`module_utils.ts`), URL matching (`url_matcher.ts`), and the Hot Swap file poller (`hot_swap.ts`).
+- Inject local CSS, HTML, and JavaScript modules into pages that match URL rules
+- Turn modules on or off, and set priority by drag and drop or arrow keys (top = highest priority)
+- Search modules by name in the popup
+- **Developer Mode:** Hot Swap for live file updates, and MHTML page snapshots with `Alt+S`
+- Light, dark, or system theme
+- Module folders are read through the File System Access API, with per-folder read permission
 
-## Module Format (`manifest.json`)
+## Requirements
 
-Place a `manifest.json` file at the root of your client-side module folder:
+- A Chromium-based browser with Manifest V3 support, such as Microsoft Edge or Google Chrome
+- [Bun](https://bun.sh)
+
+## Getting Started
+
+```bash
+bun install
+bun run build
+```
+
+1. Open the extensions page of your Chromium-based browser (for example, `edge://extensions` in Microsoft Edge).
+2. Enable **Developer mode**.
+3. On the extension details page, enable **Allow User Scripts**. This is required for JavaScript modules.
+4. Click **Load unpacked** and select the `dist/` folder.
+
+To add a module, click **+** in the popup and choose the folder that contains `manifest.json`. Then turn the module on with its checkbox.
+
+## Developer Mode
+
+Turn on **Developer Mode** in the Options page (General tab). This adds a Developer tab.
+
+- **Hot Swap:** select the Hot Swap icon beside an active module. The watcher checks the module folder every 500 ms and applies changes after a 200 ms debounce, without reloading tabs. It runs in an offscreen document and stops when Developer Mode is turned off, the module is deactivated, or folder read permission is lost.
+- **Snapshot:** press `Alt+S` to save the active tab as an `.mhtml` file. Snapshots use the browser debugger API, so close DevTools on that tab first. To change the shortcut, open the shortcuts page of your browser (for example, `edge://extensions/shortcuts` in Microsoft Edge).
+
+## Scripts
+
+| Command | Description |
+| --- | --- |
+| `bun run dev` | Start the Vite dev server |
+| `bun run build` | Build the extension to `dist/` |
+| `bun run preview` | Preview the production build |
+| `bun run check` | Typecheck Svelte and TypeScript |
+| `bun run test` | Run unit tests |
+
+## Project Structure
+
+- `src/popup/`: popup UI for the module list, toggles, search, priority ordering, and Hot Swap controls
+- `src/options/`: options page for theme, Developer Mode, and Hot Swap help
+- `src/background.ts` and `src/background/`: service worker. `reconcile.ts` plans per-tab updates, and `injectors.ts` applies CSS, HTML, and JavaScript
+- `src/offscreen.ts`: offscreen document that runs the Hot Swap watchers
+- `src/lib/`: storage, folder handles (IndexedDB), manifest validation, URL matching, Hot Swap poller, MHTML capture, and theme helpers
+- `examples/modules/`: sample modules. `ytc-custom-css` and `ytl-video-chat-only` are git submodules, so run `git submodule update --init` to fetch them
+- `tests/`: unit tests
+
+## Module Format
+
+Place a `manifest.json` at the root of your module folder:
 
 ```json
 {
@@ -34,19 +81,19 @@ Place a `manifest.json` file at the root of your client-side module folder:
 }
 ```
 
-- `files` lists every readable file once.
-- `rules` optionally accepts one rule or an array of rules.
-- `inject` accepts a file path or an array of file paths; array order controls injection order.
-- All injected CSS, HTML, and JavaScript files are available to JavaScript through `moduleReadFile(path)`.
-- JavaScript modules run in Chrome's `USER_SCRIPT` world inside an async IIFE with `onCleanup(fn)`, `signal` (`AbortSignal`), and `moduleReadFile(path)` available in scope for clean teardown when deactivated or hot-swapped.
+- `format_version` must be `0`.
+- `name` must be a non-empty string.
+- `files` lists every file the module uses, once each. Paths cannot contain `..`.
+- `rules` accepts one rule or an array of rules.
+- `rules.url` is a regular expression, or an array of them, matched against the full page URL.
+- `inject` accepts a file path or an array of paths. Every path must also appear in `files`. Array order sets injection order.
+- File type is set by extension. `.css` files are inserted as stylesheets, `.html` files are appended to the page body, and `.js` files run as scripts.
+- Modules run only on `http://`, `https://`, and `file://` pages. Browser internal pages, extension pages, and browser extension stores are never injected.
+- JavaScript modules run in the browser's `USER_SCRIPT` world inside an async function. They receive `onCleanup(fn)`, `signal` (`AbortSignal`), and `moduleReadFile(path)`. Use `onCleanup` and `signal` for teardown when a module is deactivated or hot-swapped.
+- Modules are applied bottom to top, so the module at the top of the list wins in CSS cascade and DOM order.
 
-## Development & Build
+## License
 
-```bash
-bun install
-bun run check   # Typecheck Svelte + TypeScript
-bun run test    # Run unit tests
-bun run build   # Build extension to dist/
-```
+Copyright (c) 2026 Tekaja. All Rights Reserved.
 
-To test in Chrome, open `chrome://extensions`, enable **Developer mode** (and **Allow User Scripts** on the extension details page for JS modules), then click **Load unpacked** and select `dist/`.
+No part of this source code or application may be reproduced, distributed, or transmitted in any form without prior written permission from the author. See [LICENSE](LICENSE).
