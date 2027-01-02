@@ -22,6 +22,14 @@
     STORAGE_KEYS,
   } from "../lib/storage";
   import { initializeTheme } from "../lib/theme";
+  import {
+    getBrowserLocale,
+    resolveLocale,
+    translate,
+    type ResolvedLanguage,
+    type TranslationKey,
+  } from "../lib/i18n";
+  import { getLanguagePreference } from "../lib/storage";
   import ModuleRow from "./ModuleRow.svelte";
 
   // Must match the row height class in ModuleRow.svelte (h-8 = 32px).
@@ -34,12 +42,22 @@
   let hotSwapModuleIds = $state<Set<string>>(new Set());
   let hotSwapActiveModuleIds = $state<Set<string>>(new Set());
   let hotSwapPendingIds = $state<Set<string>>(new Set());
+  let resolvedLanguage = $state<ResolvedLanguage>("en");
 
   let dragId = $state<string | null>(null);
   let dragStartY = $state(0);
   let dragOffset = $state(0);
   let dragStartIndex = $state(0);
   let dragTargetIndex = $state(0);
+
+  function t(key: TranslationKey, values?: Record<string, string | number>) {
+    return translate(resolvedLanguage, key, values);
+  }
+
+  async function syncLocale() {
+    const preference = await getLanguagePreference();
+    resolvedLanguage = resolveLocale(preference, getBrowserLocale()).language;
+  }
 
   const activeCount = $derived(
     modules.filter((module) => module.active).length,
@@ -57,7 +75,7 @@
     addError = "";
 
     if (!("showDirectoryPicker" in window)) {
-      addError = "This browser does not support module selection.";
+      addError = t("browserUnsupported");
       return;
     }
 
@@ -66,7 +84,7 @@
       handle = await window.showDirectoryPicker();
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") return;
-      addError = "Failed to open module folder.";
+      addError = t("failedOpenFolder");
       return;
     }
 
@@ -85,7 +103,7 @@
     const existingHandles = await getHandles(modules.map((m) => m.id));
     for (const existing of existingHandles.values()) {
       if (await existing.isSameEntry(handle)) {
-        addError = "This module is already in the list.";
+        addError = t("duplicateModule");
         return;
       }
     }
@@ -125,7 +143,7 @@
     if (willBeActive) {
       const dir = await getHandleWithReadPermission(id);
       if (!dir) {
-        addError = "Access permission to the module is denied.";
+        addError = t("accessDenied");
         return;
       }
       try {
@@ -134,7 +152,7 @@
         await activateModuleBundle($state.snapshot(modules), id, bundle);
       } catch (err) {
         addError =
-          err instanceof Error ? err.message : "Failed to load module files.";
+          err instanceof Error ? err.message : t("failedLoadFiles");
       }
     } else {
       modules = nextModules;
@@ -184,7 +202,7 @@
       const pendingDone = new Set(hotSwapPendingIds);
       pendingDone.delete(id);
       hotSwapPendingIds = pendingDone;
-      addError = "Read permission is required to enable Hot Swap for this module.";
+      addError = t("hotSwapPermission");
       return;
     }
 
@@ -258,6 +276,7 @@
   }
 
   onMount(() => {
+    void syncLocale();
     void initializeTheme();
     void getSavedModules().then((saved) => {
       modules = saved;
@@ -277,6 +296,9 @@
       area: string,
     ) => {
       if (area !== "local") return;
+      if (changes[STORAGE_KEYS.LANGUAGE_PREFERENCE]) {
+        void syncLocale();
+      }
       if (changes[STORAGE_KEYS.DEVELOPER_MODE]) {
         developerMode = changes[STORAGE_KEYS.DEVELOPER_MODE].newValue === true;
       }
@@ -302,8 +324,18 @@
       }
     };
 
+    const onVisibilityChanged = () => {
+      if (document.visibilityState === "visible") void syncLocale();
+    };
+
     chrome.storage.onChanged.addListener(onStorageChanged);
-    return () => chrome.storage.onChanged.removeListener(onStorageChanged);
+    window.addEventListener("focus", syncLocale);
+    document.addEventListener("visibilitychange", onVisibilityChanged);
+    return () => {
+      chrome.storage.onChanged.removeListener(onStorageChanged);
+      window.removeEventListener("focus", syncLocale);
+      document.removeEventListener("visibilitychange", onVisibilityChanged);
+    };
   });
 </script>
 
@@ -314,7 +346,7 @@
     <h1 class="text-lg font-semibold leading-none">SiKlien</h1>
     <button
       class="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-accent/40 bg-accent-soft text-accent transition-colors hover:border-accent hover:cursor-pointer"
-      aria-label="Add module"
+      aria-label={t("addModule")}
       onclick={addModuleFromFolder}
     >
       <svg
@@ -346,8 +378,8 @@
       <img src={iconSearchPng} alt="" class="h-3.5 w-3.5 shrink-0" />
       <input
         type="text"
-        placeholder="Search modules..."
-        aria-label="Search modules"
+        placeholder={t("searchModulesPlaceholder")}
+        aria-label={t("searchModules")}
         bind:value={query}
         class="min-w-0 flex-1 bg-transparent text-sm text-ink placeholder:text-muted focus:outline-none!"
       />
@@ -371,15 +403,16 @@
           hotSwapVisible={developerMode}
           hotSwapActive={hotSwapActiveModuleIds.has(module.id)}
           hotSwapPending={hotSwapPendingIds.has(module.id)}
+          resolvedLanguage={resolvedLanguage}
           onHotSwapToggle={toggleHotSwap}
         />
       {:else}
         <li class="flex min-h-10 flex-col items-center justify-center gap-1 py-3 text-center text-sm text-muted">
           {#if modules.length === 0}
-            <span class="text-ink">No modules yet</span>
-            <span class="text-xs">Click + to add a module folder</span>
+            <span class="text-ink">{t("noModulesYet")}</span>
+            <span class="text-xs">{t("addModuleFolderHint")}</span>
           {:else}
-            <span>No modules found</span>
+            <span>{t("noModulesFound")}</span>
           {/if}
         </li>
       {/each}
@@ -388,15 +421,15 @@
 
   <footer class="flex items-center justify-between gap-2 px-4 py-3">
     <p class="min-w-0 truncate text-xs text-muted">
-      {modules.length} modules ·
-      <span class="text-active/80">{activeCount} active</span>{#if developerMode} ·
-      <span class="rounded-full bg-highlight-soft px-1.5 py-0.5 text-highlight">{hotSwapActiveModuleIds.size} watching</span>{/if}
+      {t("moduleCount", { count: modules.length })} ·
+      <span class="text-active/80">{t("activeCount", { count: activeCount })}</span>{#if developerMode} ·
+      <span class="rounded-full bg-highlight-soft px-1.5 py-0.5 text-highlight">{t("watchingCount", { count: hotSwapActiveModuleIds.size })}</span>{/if}
     </p>
     <div class="flex flex-row gap-2">
       <button
         class="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-md border border-line bg-surface text-muted transition-colors hover:bg-surface-raised hover:text-ink"
-        aria-label="About and credits"
-        title="About and credits"
+        aria-label={t("aboutCredits")}
+        title={t("aboutCredits")}
         onclick={() => chrome.runtime.openOptionsPage()}
       >
         <svg
@@ -414,7 +447,7 @@
         class="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 text-sm font-medium text-ink transition-colors hover:bg-surface-raised"
         onclick={() => chrome.runtime.openOptionsPage()}
       >
-        Options
+        {t("options")}
       </button>
     </div>
   </footer>

@@ -1,5 +1,10 @@
 <script lang="ts">
   import type ModuleMeta from "../lib/module_meta";
+  import {
+    translate,
+    type ResolvedLanguage,
+    type TranslationKey,
+  } from "../lib/i18n";
 
   interface Props {
     module: ModuleMeta;
@@ -16,6 +21,7 @@
     hotSwapActive: boolean;
     hotSwapPending: boolean;
     onHotSwapToggle: (id: string) => void;
+    resolvedLanguage: ResolvedLanguage;
   }
 
   let {
@@ -33,7 +39,12 @@
     hotSwapActive,
     hotSwapPending,
     onHotSwapToggle,
+    resolvedLanguage,
   }: Props = $props();
+
+  function t(key: TranslationKey, values?: Record<string, string | number>) {
+    return translate(resolvedLanguage, key, values);
+  }
 
   /** Scrolls overflowing module names horizontally on hover. */
   function marquee(container: HTMLElement) {
@@ -87,8 +98,8 @@
     class="flex h-9 shrink-0 touch-none items-center justify-center rounded text-muted hover:bg-surface-raised hover:text-ink disabled:cursor-not-allowed disabled:opacity-40 {dragDisabled
       ? 'cursor-not-allowed'
       : 'cursor-grab active:cursor-grabbing'}"
-    aria-label="Reorder {module.name}, use arrow keys to move"
-    title="Drag to reorder; use arrow keys to move"
+    aria-label={t("reorderModule", { name: module.name })}
+    title={t("reorderTitle")}
     disabled={dragDisabled}
     onclick={() => reorderModule(module.id, -1)}
     onkeydown={(event) => {
@@ -122,7 +133,9 @@
       type="checkbox"
       checked={module.active}
       onchange={() => onToggle(module.id)}
-      aria-label="{module.active ? 'Deactivate' : 'Activate'} {module.name}"
+      aria-label={module.active
+        ? t("deactivateModule", { name: module.name })
+        : t("activateModule", { name: module.name })}
       class="module-checkbox sr-only"
     />
     <span class="flex h-4 w-4 items-center justify-center rounded border border-line bg-surface text-active">
@@ -180,8 +193,14 @@
         : hotSwapActive
         ? 'border-highlight/50 bg-highlight-soft text-highlight hover:border-highlight'
         : 'border-line bg-surface text-muted hover:border-ink/40 hover:text-ink'}"
-      aria-label={hotSwapPending ? `Changing Hot Swap for ${module.name}` : `${hotSwapActive ? 'Disable' : 'Enable'} Hot Swap for ${module.name}`}
-      title="{hotSwapActive ? 'Disable' : 'Enable'} Hot Swap"
+      aria-label={hotSwapPending
+        ? t("changingHotSwap", { name: module.name })
+        : hotSwapActive
+          ? t("disableHotSwap", { name: module.name })
+          : t("enableHotSwap", { name: module.name })}
+      title={hotSwapActive
+        ? t("disableHotSwapTitle")
+        : t("enableHotSwapTitle")}
       onclick={() => onHotSwapToggle(module.id)}
     >
       <svg
@@ -203,7 +222,7 @@
   <button
     type="button"
     class="flex h-6 w-6 shrink-0 items-center justify-center rounded border border-danger/30 bg-danger-soft text-danger transition-colors hover:border-danger/60 hover:cursor-pointer"
-    aria-label="Remove {module.name}"
+    aria-label={t("removeModule", { name: module.name })}
     onclick={() => onRemove(module.id)}
   >
     <svg
