@@ -73,10 +73,17 @@ Place a `manifest.json` at the root of your module folder:
 {
   "format_version": 0,
   "name": "Example Module",
-  "files": ["styles/main.css", "overlay.html", "main.js"],
+  "files": ["styles/main.css", "chat.css", "overlay.html", "main.js"],
   "rules": {
-    "url": "^https://example\\.com/.*$",
-    "inject": ["styles/main.css", "overlay.html", "main.js"]
+    "url": "^https://example\\.com/watch\\?.*$",
+    "inject": ["styles/main.css", "overlay.html", "main.js"],
+    "iframe": [
+      {
+        "url": "^https://example\\.com/live_chat\\?.*$",
+        "selector": ["#chatframe", "iframe.chat-frame"],
+        "inject": "chat.css"
+      }
+    ]
   }
 }
 ```
@@ -87,7 +94,12 @@ Place a `manifest.json` at the root of your module folder:
 - `rules` accepts one rule or an array of rules.
 - `rules.url` is a regular expression, or an array of them, matched against the full page URL.
 - `inject` accepts a file path or an array of paths. Every path must also appear in `files`. Array order sets injection order.
-- File type is set by extension. `.css` files are inserted as stylesheets, `.html` files are appended to the page body, and `.js` files run as scripts.
+- `rules.iframe` accepts one iframe rule or an array of iframe rules. It targets a frame when a parent-page rule matches.
+- Iframe rules may use `url`, `selector`, or both. `url` matches the iframe document URL, while `selector` matches the iframe element in the parent document. DOM IDs can use CSS selector form, such as `#chatframe`.
+- Arrays and separate iframe entries use OR semantics. `url` and `selector` in the same entry use AND semantics.
+- Each iframe entry requires `inject`. It accepts a file path or array of paths, and every path must exist in `files`.
+- Iframe injections wait for the frame document to finish loading and are reapplied after iframe navigation or reload. Matched CSS, HTML, or JavaScript is removed when the module or frame match is removed.
+- File type is set by extension. `.css` files are inserted as stylesheets, `.html` files are appended to the document body, and `.js` files run as scripts. Top-level rules target the parent page; nested iframe rules target the matched frame.
 - Modules run only on `http://`, `https://`, and `file://` pages. Browser internal pages, extension pages, and browser extension stores are never injected.
 - JavaScript modules run in the browser's `USER_SCRIPT` world inside an async function. They receive `onCleanup(fn)`, `signal` (`AbortSignal`), and `moduleReadFile(path)`. Use `onCleanup` and `signal` for teardown when a module is deactivated or hot-swapped.
 - Modules are applied bottom to top, so the module at the top of the list wins in CSS cascade and DOM order.

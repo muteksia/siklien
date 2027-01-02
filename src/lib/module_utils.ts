@@ -1,6 +1,7 @@
 import type ModuleBundle from "./module_bundle";
 import type { BundleRule, ModuleFile } from "./module_bundle";
 import type ModuleManifest from "./module_manifest";
+import type { ModuleIframeRule } from "./module_manifest";
 
 export function toArray(value: string | string[] | undefined): string[] {
   if (value === undefined) return [];
@@ -121,6 +122,52 @@ export async function readManifest(
         "Invalid manifest.json: rule 'inject' must reference a path from 'files'.",
       );
     }
+
+    if (rule.iframe !== undefined) {
+      const iframeRules = Array.isArray(rule.iframe)
+        ? rule.iframe
+        : [rule.iframe];
+      if (iframeRules.length === 0) {
+        throw new Error("Invalid manifest.json: rule 'iframe' must contain at least one entry.");
+      }
+      for (const iframeValue of iframeRules) {
+        if (!iframeValue || typeof iframeValue !== "object") {
+          throw new Error("Invalid manifest.json: each 'iframe' item must be an object.");
+        }
+        const iframe = iframeValue as Record<string, unknown>;
+        if (!isStringOrStringArray(iframe.url)) {
+          throw new Error("Invalid manifest.json: iframe 'url' must be a string or string array.");
+        }
+        if (!isStringOrStringArray(iframe.selector)) {
+          throw new Error("Invalid manifest.json: iframe 'selector' must be a string or string array.");
+        }
+        const iframeUrls = toArray(iframe.url as string | string[] | undefined);
+        const iframeSelectors = toArray(iframe.selector as string | string[] | undefined);
+        if (iframeUrls.length === 0 && iframeSelectors.length === 0) {
+          throw new Error("Invalid manifest.json: each 'iframe' entry requires 'url' or 'selector'.");
+        }
+        if (iframeUrls.some((value) => value.trim().length === 0)) {
+          throw new Error("Invalid manifest.json: iframe 'url' must contain non-empty patterns.");
+        }
+        if (iframeSelectors.some((value) => value.trim().length === 0)) {
+          throw new Error("Invalid manifest.json: iframe 'selector' must contain non-empty selectors.");
+        }
+        if (!isStringOrStringArray(iframe.inject)) {
+          throw new Error("Invalid manifest.json: iframe 'inject' must be a string or string array.");
+        }
+        const iframeInjectedPaths = toArray(iframe.inject as string | string[] | undefined);
+        if (iframeInjectedPaths.length === 0 || iframeInjectedPaths.some((path) => path.trim().length === 0)) {
+          throw new Error("Invalid manifest.json: iframe 'inject' must contain file paths.");
+        }
+        if (iframeInjectedPaths.some((path) => !fileSet.has(path))) {
+          throw new Error("Invalid manifest.json: iframe 'inject' must reference a path from 'files'.");
+        }
+      }
+    }
+
+    if (injectedPaths.length === 0 && rule.iframe === undefined) {
+      throw new Error("Invalid manifest.json: rule requires 'inject' or 'iframe'.");
+    }
   }
 
   return manifest as unknown as ModuleManifest;
@@ -148,9 +195,19 @@ export async function buildBundleFromManifest(
     ? manifest.rules
     : [manifest.rules];
   for (const rule of ruleList) {
+    const iframeValues = rule.iframe === undefined
+      ? []
+      : Array.isArray(rule.iframe)
+        ? rule.iframe
+        : [rule.iframe];
     rules.push({
       url: toArray(rule.url),
       inject: toArray(rule.inject),
+      iframe: iframeValues.map((iframe: ModuleIframeRule) => ({
+        url: toArray(iframe.url),
+        selector: toArray(iframe.selector),
+        inject: toArray(iframe.inject),
+      })),
     });
   }
 
@@ -191,11 +248,25 @@ export function areBundlesEqual(
   if (!areModuleFilesEqual(a.files, b.files)) return false;
   if (a.rules.length !== b.rules.length) return false;
   for (let i = 0; i < a.rules.length; i++) {
+    const aIframeRules = a.rules[i].iframe ?? [];
+    const bIframeRules = b.rules[i].iframe ?? [];
     if (
       !areStringArraysEqual(a.rules[i].url, b.rules[i].url) ||
-      !areStringArraysEqual(a.rules[i].inject, b.rules[i].inject)
+      !areStringArraysEqual(a.rules[i].inject, b.rules[i].inject) ||
+      aIframeRules.length !== bIframeRules.length
     ) {
       return false;
+    }
+    for (let iframeIndex = 0; iframeIndex < aIframeRules.length; iframeIndex++) {
+      const aIframe = aIframeRules[iframeIndex];
+      const bIframe = bIframeRules[iframeIndex];
+      if (
+        !areStringArraysEqual(aIframe.url, bIframe.url) ||
+        !areStringArraysEqual(aIframe.selector, bIframe.selector) ||
+        !areStringArraysEqual(aIframe.inject, bIframe.inject)
+      ) {
+        return false;
+      }
     }
   }
   return true;

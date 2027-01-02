@@ -84,7 +84,7 @@
 >
   <button
     type="button"
-    class="flex h-9 w-9 shrink-0 touch-none items-center justify-center rounded text-muted hover:bg-surface-raised hover:text-ink disabled:cursor-not-allowed disabled:opacity-40 {dragDisabled
+    class="flex h-9 shrink-0 touch-none items-center justify-center rounded text-muted hover:bg-surface-raised hover:text-ink disabled:cursor-not-allowed disabled:opacity-40 {dragDisabled
       ? 'cursor-not-allowed'
       : 'cursor-grab active:cursor-grabbing'}"
     aria-label="Reorder {module.name}, use arrow keys to move"
@@ -116,7 +116,7 @@
   </button>
 
   <label
-    class="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded"
+    class="flex h-9 shrink-0 cursor-pointer items-center justify-center rounded"
   >
     <input
       type="checkbox"

@@ -275,6 +275,25 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
   }
 });
 
+chrome.webNavigation.onDOMContentLoaded.addListener((details) => {
+  if (details.frameId === 0 || !isInjectableUrl(details.url)) return;
+
+  void withTabLock(details.tabId, async () => {
+    const tab = await chrome.tabs.get(details.tabId);
+    if (!tab.url || !isInjectableUrl(tab.url)) return;
+
+    const { orderedBottomToTop, bundlesById } = await loadOrderedActiveBundles();
+    await reconcileTab(
+      details.tabId,
+      tab.url,
+      orderedBottomToTop,
+      bundlesById,
+    );
+  }).catch((err) => {
+    console.error(LOG, `Failed to reconcile iframe tab ${details.tabId}:`, err);
+  });
+});
+
 chrome.tabs.onRemoved.addListener((tabId) => {
   void withTabLock(tabId, () => clearAppliedTabState(tabId));
 });
