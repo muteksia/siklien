@@ -12,6 +12,7 @@ import {
 import type { ModuleFile } from "../lib/module_bundle";
 import { getBundles, getSavedModules } from "../lib/storage";
 import { matchesUrl } from "../lib/url_matcher";
+import { getMatchedFrameAssets } from "./iframe_matcher";
 import {
   applyHtmlList,
   executeJsList,
@@ -130,7 +131,13 @@ export async function reconcileTab(
   }> = [];
   for (const meta of orderedBottomToTop) {
     const bundle = bundlesById.get(meta.id);
-    if (bundle && getMatchedPaths(bundle).length > 0) {
+    if (!bundle) continue;
+    const hasMatchedRootAsset = getMatchedPaths(bundle).length > 0;
+    const hasMatchedIframeRule = bundle.rules.some((rule) =>
+      matchesUrl(tabUrl, rule.url) &&
+      (rule.iframe?.length ?? 0) > 0,
+    );
+    if (hasMatchedRootAsset || hasMatchedIframeRule) {
       desiredList.push({ id: meta.id, meta, bundle });
     }
   }
@@ -165,6 +172,91 @@ export async function reconcileTab(
   }
   for (const id of cssPlan.toApply) {
     await insertCssList(tabId, getContents(desiredById.get(id)!, "css"));
+  }
+
+  // Iframe CSS layer
+  const getIframeCssByFrame = async (
+    bundle: ModuleBundle,
+  ): Promise<Map<number, string[]>> => {
+    const byPath = new Map(bundle.files.map((file) => [file.path, file]));
+    const matchedFrames = await getMatchedFrameAssets(tabId, tabUrl, bundle.rules);
+    const byFrame = new Map<number, string[]>();
+    for (const matched of matchedFrames) {
+      const cssList = matched.paths
+        .map((path) => byPath.get(path)?.content)
+        .filter((content): content is string =>
+          content !== undefined && content.trim().length > 0,
+        );
+      if (cssList.length > 0) byFrame.set(matched.frameId, cssList);
+    }
+    return byFrame;
+  };
+
+  for (const id of [...prevState.order]) {
+    const prevBundle = prevState.modules[id]?.bundle;
+    if (!prevBundle) continue;
+    const prevFrameCss = await getIframeCssByFrame(prevBundle);
+    for (const [frameId, cssList] of prevFrameCss) {
+      await removeCssList(tabId, cssList, [frameId]);
+    }
+  }
+
+  for (const id of desiredList.map((item) => item.id)) {
+    const bundle = desiredById.get(id)?.bundle;
+    if (!bundle) continue;
+    const desiredFrameCss = await getIframeCssByFrame(bundle);
+    for (const [frameId, cssList] of desiredFrameCss) {
+      await insertCssList(tabId, cssList, [frameId]);
+    }
+  }
+
+  const getIframeAssetsByFrame = async (
+    bundle: ModuleBundle,
+    extension: "html" | "js",
+  ): Promise<Map<number, string[]>> => {
+    const byPath = new Map(bundle.files.map((file) => [file.path, file]));
+    const matchedFrames = await getMatchedFrameAssets(tabId, tabUrl, bundle.rules);
+    const byFrame = new Map<number, string[]>();
+    for (const matched of matchedFrames) {
+      const assets = matched.paths
+        .map((path) => byPath.get(path))
+        .filter((file): file is ModuleFile =>
+          file !== undefined && file.path.toLowerCase().endsWith(`.${extension}`),
+        )
+        .map((file) => file.content);
+      if (assets.length > 0) byFrame.set(matched.frameId, assets);
+    }
+    return byFrame;
+  };
+
+  for (const id of [...prevState.order]) {
+    const prevBundle = prevState.modules[id]?.bundle;
+    if (!prevBundle) continue;
+
+    const prevFrameHtml = await getIframeAssetsByFrame(prevBundle, "html");
+    for (const [frameId] of prevFrameHtml) {
+      await removeHtmlBlocks(tabId, [id], [frameId]);
+    }
+
+    const prevFrameJs = await getIframeAssetsByFrame(prevBundle, "js");
+    for (const [frameId] of prevFrameJs) {
+      await teardownJsModules(tabId, [id], [frameId]);
+    }
+  }
+
+  for (const id of desiredList.map((item) => item.id)) {
+    const item = desiredById.get(id);
+    if (!item) continue;
+
+    const desiredFrameHtml = await getIframeAssetsByFrame(item.bundle, "html");
+    for (const [frameId, htmlList] of desiredFrameHtml) {
+      await applyHtmlList(tabId, id, htmlList, [frameId]);
+    }
+
+    const desiredFrameJs = await getIframeAssetsByFrame(item.bundle, "js");
+    for (const [frameId, jsList] of desiredFrameJs) {
+      await executeJsList(tabId, id, jsList, item.bundle.files, [frameId]);
+    }
   }
 
   // HTML layer

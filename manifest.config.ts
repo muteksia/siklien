@@ -34,6 +34,7 @@ export default defineManifest({
     "storage",
     "scripting",
     "tabs",
+    "webNavigation",
     "userScripts",
     "downloads",
     "debugger",

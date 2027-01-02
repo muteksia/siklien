@@ -6,18 +6,24 @@ const LOG = "[SiKlien]";
  * Inserts non-empty stylesheets via `chrome.scripting.insertCSS` so they bypass
  * page Content Security Policy (`style-src`).
  */
-export async function insertCssList(tabId: number, cssList: string[]) {
+export async function insertCssList(tabId: number, cssList: string[], frameIds?: number[]) {
   const validCss = cssList.filter((c) => c.trim().length > 0);
   for (const css of validCss) {
-    await chrome.scripting.insertCSS({ target: { tabId }, css });
+    await chrome.scripting.insertCSS({
+      target: frameIds?.length ? { tabId, frameIds } : { tabId },
+      css,
+    });
   }
 }
 
-export async function removeCssList(tabId: number, cssList: string[]) {
+export async function removeCssList(tabId: number, cssList: string[], frameIds?: number[]) {
   const validCss = cssList.filter((c) => c.trim().length > 0);
   for (const css of validCss) {
     try {
-      await chrome.scripting.removeCSS({ target: { tabId }, css });
+      await chrome.scripting.removeCSS({
+        target: frameIds?.length ? { tabId, frameIds } : { tabId },
+        css,
+      });
     } catch (err) {
       console.warn(LOG, `removeCSS warning on tab ${tabId}:`, err);
     }
@@ -29,11 +35,11 @@ export async function removeCssList(tabId: number, cssList: string[]) {
  * Uses comment boundary markers (`siklien-start:<id>` / `siklien-end:<id>`)
  * so no wrapper `<div>` is needed and page CSS selectors remain unaffected.
  */
-export async function removeHtmlBlocks(tabId: number, moduleIds: string[]) {
+export async function removeHtmlBlocks(tabId: number, moduleIds: string[], frameIds?: number[]) {
   if (moduleIds.length === 0) return;
 
   await chrome.scripting.executeScript({
-    target: { tabId },
+    target: frameIds?.length ? { tabId, frameIds } : { tabId },
     func: (ids: string[]) => {
       if (!document.body) return;
       const startTags = new Map(
@@ -83,11 +89,12 @@ export async function applyHtmlList(
   tabId: number,
   moduleId: string,
   htmlList: string[],
+  frameIds?: number[],
 ) {
   if (htmlList.length === 0) return;
 
   await chrome.scripting.executeScript({
-    target: { tabId },
+    target: frameIds?.length ? { tabId, frameIds } : { tabId },
     func: (id: string, items: string[]) => {
       if (!document.body) return;
 
@@ -193,11 +200,11 @@ function buildWrappedJs(
   })();`;
 }
 
-export async function teardownJsModules(tabId: number, moduleIds: string[]) {
+export async function teardownJsModules(tabId: number, moduleIds: string[], frameIds?: number[]) {
   if (moduleIds.length === 0 || !chrome.userScripts?.execute) return;
   try {
     await chrome.userScripts.execute({
-      target: { tabId },
+      target: frameIds?.length ? { tabId, frameIds } : { tabId },
       js: [{ code: buildTeardownScript(moduleIds) }],
     });
   } catch (err) {
@@ -210,6 +217,7 @@ export async function executeJsList(
   moduleId: string,
   jsList: string[],
   files: ModuleFile[],
+  frameIds?: number[],
 ) {
   if (jsList.length === 0) return;
   if (!chrome.userScripts?.execute) {
@@ -218,11 +226,11 @@ export async function executeJsList(
     );
   }
 
-  await teardownJsModules(tabId, [moduleId]);
+  await teardownJsModules(tabId, [moduleId], frameIds);
 
   for (const code of jsList) {
     await chrome.userScripts.execute({
-      target: { tabId },
+      target: frameIds?.length ? { tabId, frameIds } : { tabId },
       js: [{ code: buildWrappedJs(moduleId, code, files) }],
     });
   }

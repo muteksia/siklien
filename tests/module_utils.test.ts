@@ -89,6 +89,86 @@ describe("module_utils", () => {
     expect(bundle.rules[0].inject).toEqual(["script.js", "style.css"]);
   });
 
+  it("normalizes nested iframe rules and supports iframe-only modules", async () => {
+    const dir = createMockDir({
+      "manifest.json": JSON.stringify({
+        format_version: 0,
+        name: "Iframe Module",
+        files: "style.css",
+        rules: {
+          url: "^https://example\\.com/watch$",
+          iframe: {
+            url: ["^https://example\\.com/live_chat", "^https://example\\.com/chat"],
+            selector: ["#chatframe", "iframe.chat"],
+            inject: "style.css",
+          },
+        },
+      }),
+      "style.css": "body { color: red }",
+    });
+
+    const manifest = await readManifest(dir);
+    expect(manifest.rules).toEqual(expect.objectContaining({
+      iframe: expect.any(Object),
+    }));
+
+    const bundle = await buildBundleFromManifest(dir, manifest);
+    expect(bundle.rules[0].iframe).toEqual([{
+      url: ["^https://example\\.com/live_chat", "^https://example\\.com/chat"],
+      selector: ["#chatframe", "iframe.chat"],
+      inject: ["style.css"],
+    }]);
+  });
+
+  it("rejects iframe entries without url or selector and missing inject files", async () => {
+    const missingTarget = createMockDir({
+      "manifest.json": JSON.stringify({
+        format_version: 0,
+        name: "Invalid Iframe",
+        files: "style.css",
+        rules: {
+          url: "^https://example\\.com",
+          iframe: { inject: "style.css" },
+        },
+      }),
+      "style.css": "body {}",
+    });
+    await expect(readManifest(missingTarget)).rejects.toThrow("requires 'url' or 'selector'");
+
+    const missingFile = createMockDir({
+      "manifest.json": JSON.stringify({
+        format_version: 0,
+        name: "Invalid Iframe",
+        files: "style.css",
+        rules: {
+          url: "^https://example\\.com",
+          iframe: { selector: "#chatframe", inject: "missing.css" },
+        },
+      }),
+      "style.css": "body {}",
+    });
+    await expect(readManifest(missingFile)).rejects.toThrow("iframe 'inject' must reference");
+  });
+
+  it("detects nested iframe rule changes in bundle equality", () => {
+    const base = {
+      files: [{ path: "style.css", content: "red" }],
+      rules: [{
+        url: ["^https://example\\.com"],
+        inject: [],
+        iframe: [{ url: ["^https://example\\.com/chat"], selector: ["#chatframe"], inject: ["style.css"] }],
+      }],
+    };
+    expect(areBundlesEqual(base, base)).toBe(true);
+    expect(areBundlesEqual(base, {
+      ...base,
+      rules: [{
+        ...base.rules[0],
+        iframe: [{ url: ["^https://example\\.com/other"], selector: ["#chatframe"], inject: ["style.css"] }],
+      }],
+    })).toBe(false);
+  });
+
   it("rejects empty or parent-traversal paths in resolveFileHandle", async () => {
     const dir = createMockDir({});
     await expect(resolveFileHandle(dir, "")).rejects.toThrow("Invalid module file path");
