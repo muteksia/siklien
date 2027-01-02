@@ -1,4 +1,6 @@
 import { describe, expect, it } from "bun:test";
+import enMessages from "../src/locales/en.json";
+import idMessages from "../src/locales/id.json";
 import {
   normalizeLocale,
   resolveLocale,
@@ -38,6 +40,19 @@ describe("i18n locale resolution", () => {
   it("explicit preferences override browser locale", () => {
     expect(resolveLocale("en", "id-ID").language).toBe("en");
     expect(resolveLocale("id", "en-US").language).toBe("id");
+  });
+
+  it("keeps JSON catalogs complete and preserves placeholders", () => {
+    expect(Object.keys(idMessages).sort()).toEqual(Object.keys(enMessages).sort());
+
+    for (const [key, englishValue] of Object.entries(enMessages)) {
+      const translated = (idMessages as Record<string, string>)[key];
+      expect(translated?.trim().length).toBeGreaterThan(0);
+
+      const englishPlaceholders = englishValue.match(/\{[^}]+\}/g)?.sort() ?? [];
+      const translatedPlaceholders = translated.match(/\{[^}]+\}/g)?.sort() ?? [];
+      expect(translatedPlaceholders).toEqual(englishPlaceholders);
+    }
   });
 
   it("interpolates and falls back safely", () => {

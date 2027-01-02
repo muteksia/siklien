@@ -43,6 +43,25 @@ To add a module, click **+** in the popup and choose the folder that contains `m
 
 SiKlien supports English and Indonesian. In Options, choose **Browser language**, **English**, or **Bahasa Indonesia**. Browser language is selected by default and follows the browser's UI language when it is English or Indonesian. If that language is not available, SiKlien displays English and shows a notice in Options; the preference remains **Browser language**. The browser language is checked again when the popup or Options page opens, becomes visible, or regains focus. Choosing English or Bahasa Indonesia manually keeps that language regardless of the browser language.
 
+## Contributing Translations
+
+SiKlien locale files are JSON documents in `src/locales/`:
+
+- `src/locales/en.json` is the English template.
+- `src/locales/id.json` is the Indonesian translation.
+- `src/locales/types.ts` describes every required translation key.
+
+To add or update a language:
+
+1. Copy `src/locales/en.json` to `src/locales/<locale>.json`, for example `src/locales/fr.json`.
+2. Keep every key unchanged and translate only each string value.
+3. Keep placeholders such as `{count}` and `{name}` unchanged. Their names are used by the application.
+4. Do not translate module names, URLs, file paths, or other user-provided values.
+5. Register the locale in `src/lib/i18n.ts` and add it to the Options language selector.
+6. Run `bun run test`, `bun run check`, and `bun run build`.
+
+The i18n tests verify that locale JSON files contain the same keys and placeholders as English. Empty values are not allowed.
+
 ## Developer Mode
 
 Turn on **Developer Mode** in the Options page (General tab). This adds a Developer tab.
