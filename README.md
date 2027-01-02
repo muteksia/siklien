@@ -17,6 +17,7 @@
 - Search modules by name in the popup
 - **Developer Mode:** Hot Swap for live file updates, and MHTML page snapshots with `Alt+S`
 - Light, dark, or system theme
+- English and Indonesian UI, with browser language selected by default
 - Module folders are read through the File System Access API, with per-folder read permission
 
 ## Requirements
@@ -37,6 +38,10 @@ bun run build
 4. Click **Load unpacked** and select the `dist/` folder.
 
 To add a module, click **+** in the popup and choose the folder that contains `manifest.json`. Then turn the module on with its checkbox.
+
+## Language
+
+SiKlien supports English and Indonesian. In Options, choose **Browser language**, **English**, or **Bahasa Indonesia**. Browser language is selected by default and follows the browser's UI language when it is English or Indonesian. If that language is not available, SiKlien displays English and shows a notice in Options; the preference remains **Browser language**. The browser language is checked again when the popup or Options page opens, becomes visible, or regains focus. Choosing English or Bahasa Indonesia manually keeps that language regardless of the browser language.
 
 ## Developer Mode
 

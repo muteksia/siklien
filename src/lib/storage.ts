@@ -1,7 +1,9 @@
 import type ModuleBundle from "./module_bundle";
 import type ModuleMeta from "./module_meta";
+import type { LanguagePreference } from "./i18n";
 
 export const STORAGE_KEYS = {
+  LANGUAGE_PREFERENCE: "languagePreference",
   DEVELOPER_MODE: "developer_mode",
   HOT_SWAP_MODULE_IDS: "hot_swap_module_ids",
   HOT_SWAP_ACTIVE_MODULE_IDS: "hot_swap_active_module_ids",
@@ -9,6 +11,22 @@ export const STORAGE_KEYS = {
   bundle: (id: string) => `bundle_${id}`,
   appliedTab: (tabId: number) => `applied_tab_${tabId}`,
 } as const;
+
+export async function getLanguagePreference(): Promise<LanguagePreference> {
+  const result = await chrome.storage.local.get(STORAGE_KEYS.LANGUAGE_PREFERENCE);
+  const value = result[STORAGE_KEYS.LANGUAGE_PREFERENCE];
+  return value === "en" || value === "id" || value === "browser"
+    ? value
+    : "browser";
+}
+
+export async function setLanguagePreference(
+  preference: LanguagePreference,
+): Promise<void> {
+  await chrome.storage.local.set({
+    [STORAGE_KEYS.LANGUAGE_PREFERENCE]: preference,
+  });
+}
 
 export async function getDeveloperMode(): Promise<boolean> {
   const result = await chrome.storage.local.get(STORAGE_KEYS.DEVELOPER_MODE);

@@ -2,9 +2,19 @@
   import { onMount } from "svelte";
   import {
     getDeveloperMode,
+    getLanguagePreference,
     setDeveloperMode,
+    setLanguagePreference,
     STORAGE_KEYS,
   } from "../lib/storage";
+  import {
+    getBrowserLocale,
+    resolveLocale,
+    translate,
+    type LanguagePreference,
+    type ResolvedLanguage,
+    type TranslationKey,
+  } from "../lib/i18n";
   import {
     initializeTheme,
     saveThemePreference,
@@ -14,14 +24,36 @@
   const appVersion = chrome.runtime.getManifest().version;
   let activeTab = $state<"general" | "developer">("general");
   let themePreference = $state<ThemePreference>("system");
-  const themeOptions: readonly [ThemePreference, string][] = [
-    ["system", "System"],
-    ["light", "Light"],
-    ["dark", "Dark"],
+  const themeOptions: readonly [ThemePreference, TranslationKey][] = [
+    ["system", "system"],
+    ["light", "light"],
+    ["dark", "dark"],
   ];
+  let languagePreference = $state<LanguagePreference>("browser");
+  let resolvedLanguage = $state<ResolvedLanguage>("en");
+  let fallbackToEnglish = $state(false);
   let developerMode = $state(false);
   let snapshotShortcut = $state("");
   let snapshotCommandName = $state("Capture snapshot as MHTML");
+
+  function t(key: TranslationKey, values?: Record<string, string | number>) {
+    return translate(resolvedLanguage, key, values);
+  }
+
+  async function syncLocale() {
+    const preference = await getLanguagePreference();
+    languagePreference = preference;
+    const resolved = resolveLocale(preference, getBrowserLocale());
+    resolvedLanguage = resolved.language;
+    fallbackToEnglish = resolved.fallbackToEnglish;
+    void syncSnapshotCommand();
+  }
+
+  async function updateLanguagePreference(preference: LanguagePreference) {
+    languagePreference = preference;
+    await setLanguagePreference(preference);
+    await syncLocale();
+  }
 
   async function syncSnapshotCommand() {
     const commands = await chrome.commands.getAll();
@@ -29,9 +61,8 @@
       (command) => command.name === "capture_snapshot",
     );
 
-    snapshotCommandName =
-      snapshotCommand?.description || "Capture snapshot as MHTML";
-    snapshotShortcut = snapshotCommand?.shortcut || "Not set";
+    snapshotCommandName = t("captureSnapshot");
+    snapshotShortcut = snapshotCommand?.shortcut || t("notSet");
   }
 
   function selectTab(tab: "general" | "developer") {
@@ -60,6 +91,7 @@
   }
 
   onMount(() => {
+    void syncLocale();
     void syncSnapshotCommand();
     void initializeTheme().then((preference) => {
       themePreference = preference;
@@ -75,6 +107,9 @@
     ) => {
       if (area !== "local") return;
 
+      if (changes[STORAGE_KEYS.LANGUAGE_PREFERENCE]) {
+        void syncLocale();
+      }
       if (changes[STORAGE_KEYS.DEVELOPER_MODE]) {
         const enabled = changes[STORAGE_KEYS.DEVELOPER_MODE].newValue === true;
         developerMode = enabled;
@@ -84,12 +119,20 @@
       }
     };
 
+    const onVisibilityChanged = () => {
+      if (document.visibilityState === "visible") void syncLocale();
+    };
+
     chrome.storage.onChanged.addListener(onStorageChanged);
     window.addEventListener("focus", syncSnapshotCommand);
+    window.addEventListener("focus", syncLocale);
+    document.addEventListener("visibilitychange", onVisibilityChanged);
 
     return () => {
       chrome.storage.onChanged.removeListener(onStorageChanged);
       window.removeEventListener("focus", syncSnapshotCommand);
+      window.removeEventListener("focus", syncLocale);
+      document.removeEventListener("visibilitychange", onVisibilityChanged);
     };
   });
 </script>
@@ -102,13 +145,13 @@
       >
         SiKlien
       </p>
-      <h1 class="text-2xl font-semibold">Options</h1>
+      <h1 class="text-2xl font-semibold">{t("options")}</h1>
     </header>
 
     <div
       class="flex gap-6 border-b border-line"
       role="tablist"
-      aria-label="Options sections"
+      aria-label={t("optionsSections")}
       tabindex="-1"
       onkeydown={onTabKeydown}
     >
@@ -125,7 +168,7 @@
           : 'border-transparent text-muted hover:text-ink'}"
         onclick={() => (activeTab = "general")}
       >
-        General
+        {t("general")}
       </button>
       {#if developerMode}
         <button
@@ -141,7 +184,7 @@
             : 'border-transparent text-muted hover:text-ink'}"
           onclick={() => (activeTab = "developer")}
         >
-          Developer
+          {t("developer")}
         </button>
       {/if}
     </div>
@@ -158,18 +201,45 @@
         class="flex flex-col gap-4 py-6 sm:flex-row sm:items-center sm:justify-between"
       >
         <div class="space-y-1">
-          <h2 class="text-base font-semibold">Appearance</h2>
+          <h2 class="text-base font-semibold">{t("language")}</h2>
+        </div>
+        <label class="flex shrink-0 items-center gap-3 text-sm">
+          <select
+            class="h-10 rounded-md border border-line bg-surface px-3 text-ink"
+            value={languagePreference}
+            aria-label={t("language")}
+            onchange={(event) =>
+              updateLanguagePreference(
+                (event.currentTarget as HTMLSelectElement).value as LanguagePreference,
+              )}
+          >
+            <option value="browser">{t("browserLanguage")}</option>
+            <option value="en">{t("english")}</option>
+            <option value="id">{t("indonesian")}</option>
+          </select>
+        </label>
+      </div>
+      {#if fallbackToEnglish && languagePreference === "browser"}
+        <p class="rounded-md bg-highlight-soft px-3 py-2 text-sm text-highlight">
+          {t("languageFallback")}
+        </p>
+      {/if}
+      <div
+        class="flex flex-col gap-4 py-6 sm:flex-row sm:items-center sm:justify-between"
+      >
+        <div class="space-y-1">
+          <h2 class="text-base font-semibold">{t("appearance")}</h2>
           <p class="text-base text-muted">
-            Choose a theme or follow your operating system.
+            {t("appearanceDescription")}
           </p>
         </div>
         <label class="flex shrink-0 items-center gap-3 text-sm">
-          <span class="text-muted">Theme</span>
+          <span class="text-muted">{t("theme")}</span>
           <div
             class="inline-flex rounded-md border border-line bg-surface p-0.5"
             role="radiogroup"
             tabindex="-1"
-            aria-label="Theme"
+            aria-label={t("theme")}
             onkeydown={(event) => {
               if (event.key !== "ArrowLeft" && event.key !== "ArrowRight")
                 return;
@@ -200,7 +270,7 @@
                   : 'text-muted hover:bg-surface-raised hover:text-ink'}"
                 onclick={() => updateThemePreferenceValue(value)}
               >
-                {label}
+                {t(label)}
               </button>
             {/each}
           </div>
@@ -211,16 +281,16 @@
         class="flex flex-col gap-4 py-6 sm:flex-row sm:items-center sm:justify-between"
       >
         <div class="space-y-1">
-          <h2 class="text-base font-semibold">Developer Mode</h2>
+          <h2 class="text-base font-semibold">{t("developerMode")}</h2>
           <p class="text-base text-muted">
-            Enable Hot Swap and page snapshots.
+            {t("developerModeDescription")}
           </p>
         </div>
         <label class="inline-flex cursor-pointer items-center gap-3 text-sm">
           <span
             class={developerMode ? "font-medium text-active" : "text-muted"}
           >
-            {developerMode ? "On" : "Off"}
+            {developerMode ? t("on") : t("off")}
           </span>
           <input
             type="checkbox"
@@ -234,19 +304,19 @@
 
       <div id="about" class="space-y-4 py-6">
         <div class="space-y-1">
-          <h2 class="text-base font-semibold">About</h2>
+          <h2 class="text-base font-semibold">{t("about")}</h2>
           <p class="text-base text-muted">
-            Manage local client-side modules from the SiKlien popup.
+            {t("aboutDescription")}
           </p>
         </div>
         <dl class="grid grid-cols-[7rem_1fr] gap-x-4 gap-y-2 text-sm">
-          <dt class="text-muted">Version</dt>
+          <dt class="text-muted">{t("version")}</dt>
           <dd>{appVersion}</dd>
-          <dt class="text-muted">Organization</dt>
+          <dt class="text-muted">{t("organization")}</dt>
           <dd>Tekaja</dd>
-          <dt class="text-muted">Developer</dt>
+          <dt class="text-muted">{t("developer")}</dt>
           <dd>Fern Aerell</dd>
-          <dt class="text-muted">Source</dt>
+          <dt class="text-muted">{t("source")}</dt>
           <dd>
             <a
               class="text-active underline decoration-active/40 underline-offset-4 transition-colors hover:text-ink"
@@ -254,10 +324,10 @@
               target="_blank"
               rel="noopener noreferrer"
             >
-              Github repo
+              {t("githubRepo")}
             </a>
           </dd>
-          <dt class="text-highlight">Report a bug</dt>
+          <dt class="text-highlight">{t("reportBug")}</dt>
           <dd>
             <a
               class="text-highlight underline decoration-highlight/40 underline-offset-4 transition-colors hover:text-ink"
@@ -265,7 +335,7 @@
               target="_blank"
               rel="noopener noreferrer"
             >
-              Open an issue
+              {t("openIssue")}
             </a>
           </dd>
         </dl>
@@ -281,9 +351,9 @@
         class="space-y-6 pt-6"
       >
         <header class="space-y-3">
-          <h2 class="text-lg font-semibold">Developer tools</h2>
+          <h2 class="text-lg font-semibold">{t("developerTools")}</h2>
           <p class="text-sm text-muted">
-            Tools for developing local client-side modules.
+            {t("developerToolsDescription")}
           </p>
           <div
             class="flex items-center justify-between gap-3 rounded-md border border-line bg-surface px-3 py-2.5"
@@ -291,11 +361,11 @@
             <div>
               <p class="text-sm font-medium">{snapshotCommandName}</p>
               <p
-                class={snapshotShortcut === "Not set"
+                class={snapshotShortcut === t("notSet")
                   ? "text-xs text-highlight"
                   : "text-xs text-active"}
               >
-                Shortcut: {snapshotShortcut}
+                {t("shortcut")}: {snapshotShortcut}
               </p>
             </div>
             <button
@@ -304,7 +374,7 @@
               onclick={() =>
                 chrome.tabs.create({ url: "chrome://extensions/shortcuts" })}
             >
-              Change shortcut
+              {t("changeShortcut")}
             </button>
           </div>
         </header>
@@ -318,40 +388,36 @@
               id="hot-swap-info-heading"
               class="text-base font-semibold text-ink"
             >
-              Hot Swap
+              {t("hotSwap")}
             </h3>
             <p class="text-sm text-muted">
-              Apply changes from a module folder without reloading the page.
+              {t("hotSwapDescription")}
             </p>
           </div>
 
           <dl class="space-y-3 text-sm">
             <div class="flex flex-col gap-1 sm:flex-row sm:gap-3">
-              <dt class="w-28 shrink-0 font-medium">Where</dt>
+              <dt class="w-28 shrink-0 font-medium">{t("where")}</dt>
               <dd class="text-muted">
-                Open the SiKlien popup. Hot Swap appears beside each active
-                module.
+                {t("whereDescription")}
               </dd>
             </div>
             <div class="flex flex-col gap-1 sm:flex-row sm:gap-3">
-              <dt class="w-28 shrink-0 font-medium">How to use</dt>
+              <dt class="w-28 shrink-0 font-medium">{t("howToUse")}</dt>
               <dd class="text-muted">
-                Enable Developer Mode, activate the module, then select its Hot
-                Swap icon. The popup footer shows how many modules are watching.
+                {t("howToUseDescription")}
               </dd>
             </div>
             <div class="flex flex-col gap-1 sm:flex-row sm:gap-3">
-              <dt class="w-28 shrink-0 font-medium">Rules</dt>
+              <dt class="w-28 shrink-0 font-medium">{t("rules")}</dt>
               <dd class="text-muted">
-                Inactive modules cannot be watched. Folder read permission is
-                required, and only a running watcher is counted as active.
+                {t("rulesDescription")}
               </dd>
             </div>
             <div class="flex flex-col gap-1 sm:flex-row sm:gap-3">
-              <dt class="w-28 shrink-0 font-medium">Runtime</dt>
+              <dt class="w-28 shrink-0 font-medium">{t("runtime")}</dt>
               <dd class="text-muted">
-                Hot Swap runs in the background without an extra tab. It stops
-                when Developer Mode or module watching is turned off.
+                {t("runtimeDescription")}
               </dd>
             </div>
           </dl>
