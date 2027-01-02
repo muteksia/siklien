@@ -16,6 +16,7 @@ export interface BundleRule {
 }
 
 export default interface ModuleBundle {
+  version: string;
   files: ModuleFile[];
   rules: BundleRule[];
 }

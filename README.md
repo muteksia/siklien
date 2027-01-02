@@ -97,6 +97,7 @@ Place a `manifest.json` at the root of your module folder:
 {
   "format_version": 0,
   "name": "Example Module",
+  "version": "1.0.0",
   "files": ["styles/main.css", "chat.css", "overlay.html", "main.js"],
   "rules": {
     "url": "^https://example\\.com/watch\\?.*$",
@@ -114,6 +115,7 @@ Place a `manifest.json` at the root of your module folder:
 
 - `format_version` must be `0`.
 - `name` must be a non-empty string.
+- `version` must be a non-empty string, for example `1.0.0`.
 - `files` lists every file the module uses, once each. Paths cannot contain `..`.
 - `rules` accepts one rule or an array of rules.
 - `rules.url` is a regular expression, or an array of them, matched against the full page URL.

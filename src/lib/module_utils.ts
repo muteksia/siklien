@@ -66,6 +66,9 @@ export async function readManifest(
   if (typeof manifest.name !== "string" || manifest.name.trim().length === 0) {
     throw new Error("Invalid manifest.json: 'name' must be a non-empty string.");
   }
+  if (typeof manifest.version !== "string" || manifest.version.trim().length === 0) {
+    throw new Error("Invalid manifest.json: 'version' must be a non-empty string.");
+  }
 
   if (!isStringOrStringArray(manifest.files)) {
     throw new Error("Invalid manifest.json: 'files' must be a string or string array.");
@@ -211,7 +214,7 @@ export async function buildBundleFromManifest(
     });
   }
 
-  return { files, rules };
+  return { version: manifest.version, files, rules };
 }
 
 export async function buildBundle(
@@ -245,6 +248,7 @@ export function areBundlesEqual(
   b: ModuleBundle,
 ): boolean {
   if (!a) return false;
+  if (a.version !== b.version) return false;
   if (!areModuleFilesEqual(a.files, b.files)) return false;
   if (a.rules.length !== b.rules.length) return false;
   for (let i = 0; i < a.rules.length; i++) {

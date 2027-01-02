@@ -1,6 +1,7 @@
 {
   "format_version": 0,
   "name": "Google Orange Background",
+  "version": "1.0.0",
   "files": "style.css",
   "rules": {
     "url": "^.*google\\.com.*$",

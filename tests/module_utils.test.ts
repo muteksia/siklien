@@ -44,21 +44,25 @@ describe("module_utils", () => {
     expect(areStringArraysEqual(["a"], ["a", "b"])).toBe(false);
 
     const base = {
+      version: "0.0.0",
       files: [{ path: "style.css", content: "body{}" }],
       rules: [{ url: ["^https://a\\.com"], inject: ["style.css"] }],
     };
     expect(areBundlesEqual(undefined, base)).toBe(false);
     expect(areBundlesEqual(base, { ...base })).toBe(true);
     expect(areBundlesEqual(base, {
+      version: "0.0.0",
       files: [{ path: "style.css", content: "body{color:red}" }],
       rules: [{ url: ["^https://a\\.com"], inject: ["style.css"] }],
     })).toBe(false);
 
     const jsBase = {
+      version: "0.0.0",
       files: [{ path: "script.js", content: "moduleReadFile('style.css')" }, { path: "style.css", content: "red" }],
       rules: [{ url: ["^https://a\\.com"], inject: ["script.js"] }],
     };
     expect(areBundlesEqual(jsBase, {
+      version: "0.0.0",
       files: [{ path: "script.js", content: "moduleReadFile('style.css')" }, { path: "style.css", content: "blue" }],
       rules: [{ url: ["^https://a\\.com"], inject: ["script.js"] }],
     })).toBe(false);
@@ -72,6 +76,7 @@ describe("module_utils", () => {
 
     const bundle = await buildBundleFromManifest(dir, {
       format_version: 0,
+      version: "0.0.0",
       name: "Test",
       files: ["style.css", "script.js"],
       rules: [
@@ -93,6 +98,7 @@ describe("module_utils", () => {
     const dir = createMockDir({
       "manifest.json": JSON.stringify({
         format_version: 0,
+        version: "0.0.0",
         name: "Iframe Module",
         files: "style.css",
         rules: {
@@ -124,6 +130,7 @@ describe("module_utils", () => {
     const missingTarget = createMockDir({
       "manifest.json": JSON.stringify({
         format_version: 0,
+        version: "0.0.0",
         name: "Invalid Iframe",
         files: "style.css",
         rules: {
@@ -138,6 +145,7 @@ describe("module_utils", () => {
     const missingFile = createMockDir({
       "manifest.json": JSON.stringify({
         format_version: 0,
+        version: "0.0.0",
         name: "Invalid Iframe",
         files: "style.css",
         rules: {
@@ -150,8 +158,18 @@ describe("module_utils", () => {
     await expect(readManifest(missingFile)).rejects.toThrow("iframe 'inject' must reference");
   });
 
+  it("detects module version changes in bundle equality", () => {
+    const base = {
+      version: "0.0.0",
+      files: [{ path: "style.css", content: "red" }],
+      rules: [{ url: ["^https://example\\.com"], inject: ["style.css"] }],
+    };
+    expect(areBundlesEqual(base, { ...base, version: "0.0.1" })).toBe(false);
+  });
+
   it("detects nested iframe rule changes in bundle equality", () => {
     const base = {
+      version: "0.0.0",
       files: [{ path: "style.css", content: "red" }],
       rules: [{
         url: ["^https://example\\.com"],
@@ -180,6 +198,7 @@ describe("module_utils", () => {
     const valid = createMockDir({
       "manifest.json": JSON.stringify({
         format_version: 0,
+        version: "0.0.0",
         name: "Test",
         files: "style.css",
         rules: {
@@ -190,14 +209,36 @@ describe("module_utils", () => {
     });
     expect((await readManifest(valid)).name).toBe("Test");
 
+    const missingVersion = createMockDir({
+      "manifest.json": JSON.stringify({
+        format_version: 0,
+        name: "Test",
+        files: "style.css",
+        rules: { url: ".*", inject: "style.css" },
+      }),
+    });
+    await expect(readManifest(missingVersion)).rejects.toThrow("'version'");
+
+    const emptyVersion = createMockDir({
+      "manifest.json": JSON.stringify({
+        format_version: 0,
+        version: "   ",
+        name: "Test",
+        files: "style.css",
+        rules: { url: ".*", inject: "style.css" },
+      }),
+    });
+    await expect(readManifest(emptyVersion)).rejects.toThrow("'version'");
+
     const missingUrl = createMockDir({
-      "manifest.json": JSON.stringify({ format_version: 0, name: "Test" }),
+      "manifest.json": JSON.stringify({ format_version: 0, version: "0.0.0", name: "Test" }),
     });
     await expect(readManifest(missingUrl)).rejects.toThrow("'files'");
 
     const emptyName = createMockDir({
       "manifest.json": JSON.stringify({
         format_version: 0,
+        version: "0.0.0",
         name: "   ",
         files: "style.css",
         rules: { url: ".*", inject: "style.css" },
