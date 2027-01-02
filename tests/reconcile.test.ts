@@ -32,6 +32,7 @@ describe("planLayerUpdate", () => {
 
   it("re-applies JS when an accessible CSS file changes", () => {
     const prev = {
+      version: "0.0.0",
       files: [
         { path: "script.js", content: "moduleReadFile('style.css')" },
         { path: "style.css", content: "red" },
@@ -39,6 +40,7 @@ describe("planLayerUpdate", () => {
       rules: [{ url: ["^https://a\\.com"], inject: ["script.js"] }],
     };
     const next = {
+      version: "0.0.1",
       files: [
         { path: "script.js", content: "moduleReadFile('style.css')" },
         { path: "style.css", content: "blue" },

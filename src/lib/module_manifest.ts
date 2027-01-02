@@ -12,6 +12,7 @@ export interface ModuleRule {
 
 export default interface ModuleManifest {
   format_version: number;
+  version: string;
   name: string;
   files: string | string[];
   rules: ModuleRule | ModuleRule[];
